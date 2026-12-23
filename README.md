@@ -1,71 +1,77 @@
 # Hamtastic
 
-Relay text messages between a [Meshtastic](https://meshtastic.org) mesh and HF radio, using JS8Call and FLdigi, with Node-RED routing the traffic.
+Relays text messages between a [Meshtastic](https://meshtastic.org) mesh and HF radio, through [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) and FLdigi. One Python program, with a dashboard that keeps every message and lets you replay the ones nobody confirmed.
 
-```
-Meshtastic radio <-USB-> MeshtasticImport.py <-HTTP-> Node-RED <-HTTP-> Node-red-Js8call.py <-TCP-> JS8Call <-> HF rig
-                                                         ^
-                                                         +<--HTTP---> FLdigi bridge (not included, see below)
-```
-
-> **This keys your transmitter.** Once the flow is deployed, every text message received from the mesh is sent on HF under your callsign, with no confirmation step. Make sure that is legal where you operate, and that a control operator is in charge of the station.
-
-## What's here
-
-| File | Purpose |
-| --- | --- |
-| `MeshtasticImport.py` | Meshtastic <-> Node-RED bridge (port 5000) |
-| `Node-red-Js8call.py` | JS8Call <-> Node-RED bridge (port 5003) |
-| `Node-redFlow.json` | The Node-RED flow that connects them |
-| `tests/` | Tests that run without a radio |
-
-The flow also has nodes for an FLdigi bridge on port 5002, but that script is not in this repository yet. Until it is, Node-RED logs a connection error for the "Send to FLDIGI" node on each message; disable that node if you don't use it.
+> **This keys your transmitter.** Prefixed mesh messages go out on HF under your callsign without anyone approving each one. Make sure relaying other people's messages is legal where you operate, and that a control operator is in charge of the station. HF transmit is off until you switch it on in the dashboard.
 
 ## Install
 
-You need Python 3.10 or newer, Node-RED, and JS8Call.
+You need Python 3.11 or newer, a Meshtastic radio on USB, and JS8Call-improved, FLdigi, or both.
 
 ```
 git clone https://github.com/TheWatchMker/Hamtastic
 cd Hamtastic
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m hamtastic
 ```
 
-In JS8Call, open Settings > Reporting and turn on the TCP server API and "Accept TCP Requests" (port 2442). Also set the idle timeout to Disabled, or JS8Call stops transmitting when nobody touches the keyboard.
+On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`.
 
-The JS8Call library used here targets the original JS8Call (2.x). For the JS8Call-improved fork, its author publishes [js8net-improved](https://github.com/jfrancis42/js8net-improved) instead, which has not been tested with Hamtastic.
+Then open <http://localhost:8073>, set your groups under Settings, and turn on **Transmit on HF**.
 
-## Node-RED flow
+**JS8Call-improved:** in Settings > Reporting, enable the TCP server API and accept TCP requests (port 2442). Leave its message box empty, because JS8Call holds queued messages while something is typed there.
 
-In the Node-RED editor, choose Import from the menu, select `Node-redFlow.json`, and deploy. It uses only built-in nodes.
+**FLdigi:** set `enabled = true` under `[fldigi]` in `config.toml`. FLdigi's XML-RPC server (port 7362) is on by default.
 
-**Upgrading?** The addresses Node-RED listens on have changed, so update the flow and both scripts together.
+## Sending from the mesh
 
-| Address | Used by |
+| Mesh message | What happens |
 | --- | --- |
-| `POST /meshtastic/receive` | `MeshtasticImport.py` |
-| `POST /js8call/receive` | `Node-red-Js8call.py` |
-| `POST /receive_message` | FLdigi bridge |
+| `HF: net check in` | JS8Call, to your default destination |
+| `HF K1ABC: running late` | JS8Call, to K1ABC, who can confirm it |
+| `HF @CLUB: hello` | JS8Call, to a group |
+| `FL: hello` | FLdigi |
+| `anything else` | Stays on the mesh |
 
-## Run
+The sender's Meshtastic short name is added to the end. You can change both prefixes in Settings.
 
-```
-.venv/bin/python MeshtasticImport.py
-.venv/bin/python Node-red-Js8call.py
-```
+## What reaches the mesh
 
-To run them at boot, create `/etc/systemd/system/hamtastic-mesh.service`, changing the user and paths to match yours:
+Messages to your callsign and to the groups in Settings. Turn on **Relay all HF traffic** to pass on every text heard; heartbeats, signal reports and queries are never relayed.
+
+FLdigi has no addressing, so Hamtastic relays lines that mention your callsign or one of your groups. With all traffic on, it relays every line FLdigi decodes, noise included, so set FLdigi's squelch first.
+
+## Confirmation and replay
+
+| Sent to | Confirmed when |
+| --- | --- |
+| A callsign over JS8Call | Their JS8Call acknowledges it (they need autoreply on) |
+| A JS8Call group, or FLdigi | Never: there is no acknowledgement |
+| The mesh | At least one other node hears it |
+
+Without a confirmation, Hamtastic resends (twice by default, 10 minutes apart), then marks the message **Not confirmed**. Replay it from the dashboard whenever you like. Messages also wait while a radio is disconnected, for up to two hours.
+
+## Configuration
+
+Copy `config.example.toml` to `config.toml` for connection settings. Two are worth knowing:
+
+- **`[meshtastic] port`**: set this if your rig's CAT cable is also on USB, so Hamtastic doesn't open it by mistake.
+- **`[web] host` and `password`**: set the host to `0.0.0.0` and choose a password to use the dashboard from your phone. The connection isn't encrypted, so keep it on your own network.
+
+## Run at boot (Linux)
+
+Create `/etc/systemd/system/hamtastic.service`, changing the user and paths to match yours:
 
 ```
 [Unit]
-Description=Hamtastic Meshtastic bridge
+Description=Hamtastic
 After=network.target
 
 [Service]
 User=pi
 WorkingDirectory=/home/pi/Hamtastic
-ExecStart=/home/pi/Hamtastic/.venv/bin/python MeshtasticImport.py
+ExecStart=/home/pi/Hamtastic/.venv/bin/python -m hamtastic
 Restart=always
 RestartSec=5
 
@@ -73,38 +79,18 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Make a second copy named `hamtastic-js8call.service` that runs `Node-red-Js8call.py`. Keep `Restart=always`: that script exits when it loses JS8Call so that systemd can reconnect it. Then:
-
 ```
 sudo systemctl daemon-reload
-sudo systemctl enable --now hamtastic-mesh hamtastic-js8call
+sudo systemctl enable --now hamtastic
 ```
 
-## Settings
+## Upgrading from the Node-RED version
 
-Set these as environment variables (`Environment=NAME=value` in the service file).
+Node-RED and the two separate scripts are no longer used. Stop them, then install as above. The original JS8Call isn't supported or tested. Rename channels and change their keys in the Meshtastic app.
 
-| Variable | Default | Notes |
-| --- | --- | --- |
-| `NODE_RED_URL` | see addresses above | Where a script posts received messages; set per script |
-| `MESHTASTIC_PORT` | auto-detect | e.g. `/dev/ttyUSB0`. **Set this if your rig's CAT cable is also on USB**, so it isn't probed |
-| `MESHTASTIC_BRIDGE_HOST`, `MESHTASTIC_BRIDGE_PORT` | `127.0.0.1`, `5000` | |
-| `JS8CALL_BRIDGE_HOST`, `JS8CALL_BRIDGE_PORT` | `127.0.0.1`, `5003` | |
-| `JS8CALL_HOST`, `JS8CALL_PORT` | `127.0.0.1`, `2442` | |
-| `JS8CALL_FORWARD_TYPES` | `RX.DIRECTED` | Comma-separated JS8Call message types to relay to the mesh |
+## Development
 
-The bridges have no password. If you change a `BRIDGE_HOST` so other machines can connect, anyone who can reach that port can transmit on your radio.
-
-## HTTP API
-
-| Request | Body |
-| --- | --- |
-| `POST :5000/send_message` | `{"message": "text", "destination": "^all"}` |
-| `GET :5000/get_channels` | |
-| `POST :5000/set_channel` | `{"channel_index": 0, "channel_name": "name", "psk": "random"}` (`psk` optional; omit to keep the current key) |
-| `POST :5003/send_message` | `{"message": "text", "destination": "@ALLCALL"}` |
-
-## Tests
+`hamtastic/links.py` talks to the radios, `bridge.py` decides what is relayed, `store.py` keeps messages, and `web.py` serves the dashboard. The tests simulate all three radios:
 
 ```
 .venv/bin/pip install pytest
@@ -113,4 +99,8 @@ The bridges have no password. If you change a `BRIDGE_HOST` so other machines ca
 
 ## Thanks
 
-Thanks to [JFrancis42](https://github.com/jfrancis42) for making [JS8Net](https://github.com/jfrancis42/js8net). It's worked great.
+Thanks to [JFrancis42](https://github.com/jfrancis42) for [JS8Net](https://github.com/jfrancis42/js8net), which the first version was built on, and to [yNosGR](https://github.com/yNosGR) for the install instructions.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamtastic</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eef0ec, #141714); --panel: light-dark(#fff, #1d211d);
+  --ink: light-dark(#1b201b, #e6eae3); --dim: light-dark(#5c665b, #98a396);
+  --line: light-dark(#d3d9d0, #333a33); --accent: light-dark(#23613f, #7fcf9f);
+  --on-accent: light-dark(#fff, #10231a);
+  --warn: light-dark(#9a4a00, #f0a95c); --live: light-dark(#b3261e, #ff8a80);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+h1 { font-size: 1.35rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0; }
+#call { font: 600 1rem ui-monospace, monospace; color: var(--accent); }
+#links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; font-size: .875rem; color: var(--dim); }
+#links span::before { content: "○ "; }
+#links .connected { color: var(--ink); }
+#links .connected::before { content: "● "; color: var(--accent); }
+#links .disconnected { color: var(--warn); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.switch { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-items: start; cursor: pointer; }
+.switch input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); }
+.switch small { grid-column: 2; color: var(--dim); }
+#onair { color: var(--live); font-weight: 700; }
+form { display: grid; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+label.field { display: grid; gap: 4px; font-size: .875rem; color: var(--dim); flex: 1 1 150px; }
+label.wide { flex: 3 1 260px; }
+input:not([type=checkbox]), select { width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+button { min-height: 44px; padding: 8px 18px; font: inherit; font-weight: 600; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+button.quiet { background: none; color: var(--accent); padding: 8px 14px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#notice { min-height: 1.45em; margin: 0; color: var(--warn); font-size: .9rem; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
+.bar select { width: auto; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: center; }
+li .meta, li .status { font-size: .84rem; color: var(--dim); grid-column: 1; }
+li .text { overflow-wrap: anywhere; grid-column: 1; }
+li .act { grid-column: 2; grid-row: 1 / span 3; }
+li.skipped .text { color: var(--dim); }
+.status.unconfirmed { color: var(--warn); }
+.status.confirmed { color: var(--accent); }
+.status.sending { color: var(--live); }
+.empty { padding: 20px 0 6px; color: var(--dim); }
+summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+details form { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hamtastic</h1><span id="call"></span><span id="onair" hidden>ON AIR</span>
+    <div id="links"></div>
+  </header>
+  <p id="notice" role="status"></p>
+
+  <section class="panel switches">
+    <label class="switch"><input type="checkbox" id="hf_enabled"><b>Transmit on HF</b>
+      <small>Messages wait in the queue while this is off.</small></label>
+    <label class="switch"><input type="checkbox" id="all_traffic"><b>Relay all HF traffic</b>
+      <small>Off: only messages to your callsign and groups reach the mesh.</small></label>
+  </section>
+
+  <form class="panel" id="send">
+    <h2>Send a message</h2>
+    <div class="row">
+      <label class="field">Through<select name="link"></select></label>
+      <label class="field" id="to">To<input name="to" autocapitalize="characters" autocomplete="off"></label>
+    </div>
+    <div class="row">
+      <label class="field wide">Message<input name="text" required maxlength="400" autocomplete="off"></label>
+      <button>Send</button>
+    </div>
+  </form>
+
+  <section class="panel">
+    <div class="bar"><h2>Messages</h2>
+      <select id="filter" aria-label="Show">
+        <option value="all">All</option><option value="open">Not confirmed</option>
+        <option value="mesh">Mesh</option><option value="hf">HF</option>
+      </select></div>
+    <ul id="list"></ul>
+  </section>
+
+  <details class="panel" id="setup">
+    <summary>Settings</summary>
+    <form id="settings">
+      <div class="row">
+        <label class="field">Your callsign<input name="callsign" autocapitalize="characters"></label>
+        <label class="field wide">Groups to relay<input name="groups" placeholder="@MYGROUP @OTHER" autocapitalize="characters"></label>
+        <label class="field">Default HF destination<input name="default_to" placeholder="First group" autocapitalize="characters"></label>
+      </div>
+      <div class="row">
+        <label class="field">JS8Call prefix<input name="js8call_prefix"></label>
+        <label class="field">FLdigi prefix<input name="fldigi_prefix"></label>
+        <label class="field">Mesh channel<select name="mesh_channel"></select></label>
+      </div>
+      <div class="row">
+        <label class="field">Automatic resends<input name="retries" type="number" min="0" max="10"></label>
+        <label class="field">Wait for confirmation (min)<input name="retry_minutes" type="number" min="1" max="240"></label>
+        <label class="field">Relayed HF messages per hour<input name="hf_per_hour" type="number" min="1" max="120"></label>
+      </div>
+      <div><button>Save settings</button></div>
+    </form>
+  </details>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const NAMES = { mesh: "Mesh", js8call: "JS8Call", fldigi: "FLdigi" };
+const STATUS = { queued: "Waiting to send", sending: "Sending now", sent: "Sent, can't be confirmed",
+  waiting: "Sent, awaiting confirmation", confirmed: "Confirmed", unconfirmed: "Not confirmed",
+  relayed: "Accepted for relay", "not relayed": "Not relayed" };
+let state, settingsShown = false, setupOpened = false, drawn = "";
+
+function notice(text) { $("#notice").textContent = text || ""; }
+
+async function api(path, data) {
+  const r = await fetch(path, data === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const reply = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(reply.error || `Request failed (${r.status})`);
+  return reply;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function options(select, items) {
+  const key = JSON.stringify(items);
+  if (select.dataset.key === key) return;
+  const old = select.value;
+  select.replaceChildren(...items.map(([value, text]) => { const o = el("option", "", text); o.value = value; return o; }));
+  if (items.some(([v]) => String(v) === old)) select.value = old;
+  select.dataset.key = key;
+}
+
+function drawMessages() {
+  const show = $("#filter").value;
+  const rows = state.messages.filter((m) => show === "all" || (show === "mesh" && m.link === "mesh") ||
+    (show === "hf" && m.link !== "mesh") || (show === "open" && ["unconfirmed", "waiting", "queued"].includes(m.status)));
+  const key = show + JSON.stringify(rows);
+  if (key === drawn) return;
+  const focus = document.activeElement?.dataset?.key;
+  drawn = key;
+  const list = $("#list");
+  if (!rows.length) return list.replaceChildren(el("li", "empty", show === "all" ? "No messages yet." : "Nothing here."));
+  list.replaceChildren(...rows.map((m) => {
+    const li = el("li", m.status === "not relayed" ? "skipped" : "");
+    const when = new Date(m.created * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const who = m.direction === "in" ? `from ${m.sender || "unknown"}${m.dest ? " to " + m.dest : ""}` : `to ${m.dest || "everyone"}`;
+    li.append(el("div", "meta", `${when} · ${NAMES[m.link]} ${who}`), el("div", "text", m.text),
+      el("div", "status " + m.status, STATUS[m.status] + (m.detail ? `: ${m.detail}` : "") +
+        (m.tries > 1 ? ` (${m.tries} tries)` : "")));
+    const act = m.direction === "out" && ({ unconfirmed: "Replay", sent: "Replay", confirmed: "Replay", queued: "Cancel", waiting: "Stop" })[m.status];
+    if (act) {
+      const b = el("button", "quiet act", act);
+      b.dataset.key = m.id + act;
+      b.onclick = () => run(async () => { await api(`/api/messages/${m.id}/${act === "Replay" ? "replay" : "cancel"}`, {}); });
+      li.append(b);
+    }
+    return li;
+  }));
+  if (focus) list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+}
+
+function draw() {
+  const s = state.settings;
+  $("#call").textContent = state.callsign || "No callsign yet";
+  $("#onair").hidden = !state.transmitting;
+  $("#links").replaceChildren(...Object.entries(state.links).map(([k, v]) => el("span", v, `${NAMES[k]} ${v}`)));
+  $("#hf_enabled").checked = s.hf_enabled;
+  $("#all_traffic").checked = s.all_traffic;
+  options($("#send").link, Object.keys(NAMES).filter((k) => state.links[k] !== "off").map((k) => [k, NAMES[k]]));
+  const channels = state.channels.map((c) => [c.index, c.name]);
+  if (!channels.some(([i]) => i === s.mesh_channel)) channels.push([s.mesh_channel, `Channel ${s.mesh_channel}`]);
+  options($("#settings").mesh_channel, channels);
+  showTo();
+  if (!settingsShown) fillSettings();
+  if (!setupOpened && !s.groups.length && !s.default_to) $("#setup").open = true;
+  setupOpened = true;
+  drawMessages();
+}
+
+function fillSettings() {
+  const form = $("#settings"), s = state.settings;
+  for (const input of form.querySelectorAll("[name]")) input.value = input.name === "groups" ? s.groups.join(" ") : s[input.name];
+  form.callsign.placeholder = state.callsign || "From JS8Call";
+  settingsShown = true;
+}
+
+function showTo() {
+  const s = state.settings;
+  $("#to").hidden = $("#send").link.value === "mesh";
+  $("#send").to.placeholder = s.default_to || s.groups[0] || "Callsign or @GROUP";
+}
+
+let offline = false;
+async function refresh() {
+  try {
+    state = await api("/api/state");
+    if (offline) { offline = false; notice(); }
+    draw();
+  } catch (e) { offline = true; notice("Can't reach Hamtastic. Retrying."); }
+}
+
+async function run(action) {
+  try { notice(await action() || ""); } catch (e) { notice(e.message); }
+  await refresh();
+}
+
+for (const id of ["hf_enabled", "all_traffic"])
+  $("#" + id).onchange = (e) => run(async () => { await api("/api/settings", { [id]: e.target.checked }); });
+$("#filter").onchange = drawMessages;
+$("#send").link.onchange = showTo;
+$("#send").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  run(async () => { await api("/api/send", { link: f.link.value, to: f.to.value, text: f.text.value }); f.text.value = ""; });
+};
+$("#settings").onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    state.settings = await api("/api/settings", Object.fromEntries(new FormData(e.target)));
+    fillSettings();
+    return "Settings saved.";
+  });
+};
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
