@@ -1,70 +1,116 @@
-import time
-import threading
-import requests
-from flask import Flask, request, jsonify
+"""Bridge between JS8Call (TCP API) and Node-RED (HTTP).
+
+HF -> Node-RED: decoded messages are POSTed to NODE_RED_URL.
+Node-RED -> HF: POST /send_message queues a transmission in JS8Call.
+"""
 import logging
+import os
+import textwrap
+import threading
+import time
+from logging.handlers import RotatingFileHandler
 
-# Import the Client and Message classes directly from the js8net repository
-import sys
-sys.path.append('/home/mattm/js8net')  # Update this path to the location of your js8net directory
-from js8net import start_net, get_rx_text, send_message, rx_lock, rx_queue
+import requests
+from flask import Flask, jsonify, request
 
-# Initialize logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("js8call_interface.log"),
-        logging.StreamHandler()
-    ]
-)
+try:
+    import js8net_legacy as js8net
+except ImportError:  # installs from before the library was renamed
+    import js8net
 
+NODE_RED_URL = os.environ.get("NODE_RED_URL", "http://127.0.0.1:1880/js8call/receive")
+FLASK_HOST = os.environ.get("JS8CALL_BRIDGE_HOST", "127.0.0.1")
+FLASK_PORT = int(os.environ.get("JS8CALL_BRIDGE_PORT", "5003"))
+JS8CALL_HOST = os.environ.get("JS8CALL_HOST", "127.0.0.1")
+JS8CALL_PORT = int(os.environ.get("JS8CALL_PORT", "2442"))
+# JS8Call also reports RX.ACTIVITY and RX.TEXT: every fragment it decodes, from
+# anyone. Forwarding those would flood the mesh.
+FORWARD_TYPES = set(os.environ.get("JS8CALL_FORWARD_TYPES", "RX.DIRECTED").split(","))
+MAX_MESSAGE_LENGTH = 80
+CONNECTION_TIMEOUT = 340  # js8net polls JS8Call every 300 s
+
+log = logging.getLogger("js8call_bridge")
 app = Flask(__name__)
 
-JS8CALL_HOST = 'localhost'
-JS8CALL_PORT = 2442
-MAX_MESSAGE_LENGTH = 80  # Adjust based on JS8Call's maximum allowed message length
-
-# Initialize js8net Client
-start_net(JS8CALL_HOST, JS8CALL_PORT)
 
 def split_message(message):
-    return [message[i:i + MAX_MESSAGE_LENGTH] for i in range(0, len(message), MAX_MESSAGE_LENGTH)]
+    """Split a message into transmissions, on spaces where possible."""
+    return textwrap.wrap(message, MAX_MESSAGE_LENGTH)
 
-@app.route('/send_message', methods=['POST'])
+
+def format_destination(destination):
+    """JS8Call's broadcast group is @ALLCALL; accept it without the @ too."""
+    destination = (destination or "@ALLCALL").strip().upper()
+    return "@ALLCALL" if destination == "ALLCALL" else destination
+
+
+@app.post("/send_message")
 def send_message_route():
-    data = request.json
-    message = data.get('message', '')
-    destination = data.get('destination', 'ALLCALL')
+    data = request.get_json(force=True)
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return jsonify({"status": "error", "message": "'message' must be non-empty text"}), 400
+    destination = format_destination(data.get("destination"))
+    for part in split_message(message):
+        js8net.send_message(f"{destination} {part}")
+        log.info("Queued for %s: %s", destination, part)
+    return jsonify({"status": "success", "response": "Message queued"})
+
+
+def forward(message):
+    """Send one JS8Call message to Node-RED, if it's a type we relay."""
+    if message.get("type") not in FORWARD_TYPES:
+        return
+    text = message.get("value", "").replace(js8net.eom, "").strip()
+    if not text:
+        return
+    log.info("Received: %s", text)
     try:
-        parts = split_message(message)
-        for part in parts:
-            send_message(f"{destination}: {part}")
-            logging.info(f"Sent message part: {part}")
-        return jsonify({"status": "success", "response": "Message sent"}), 200
-    except Exception as e:
-        logging.error(f"Error in send_message: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        requests.post(NODE_RED_URL, json={"message": text}, timeout=10).raise_for_status()
+    except requests.RequestException as e:
+        log.error("Could not forward message to Node-RED: %s", e)
+
 
 def listen_for_messages():
+    started = time.time()
     while True:
         try:
-            if not rx_queue.empty():
-                with rx_lock:
-                    message = rx_queue.get()
-                    logging.info(f"Received message: {message}")
-                    try:
-                        # Forward the received message to Node-RED
-                        requests.post('http://localhost:1880/receive_message', json={"message": message['value']})
-                        logging.info(f"Forwarded message to Node-RED")
-                    except Exception as e:
-                        logging.error(f"Failed to forward message to Node-RED: {e}")
-        except Exception as e:
-            logging.error(f"Failed to receive message: {e}")
+            while not js8net.rx_queue.empty():
+                forward(js8net.rx_queue.get())
+        except Exception:
+            log.exception("Could not process message")
+        if time.time() - started > CONNECTION_TIMEOUT and not js8net.alive():
+            # js8net can't reconnect by itself; exit so systemd restarts us.
+            log.critical("Lost connection to JS8Call, exiting")
+            logging.shutdown()
+            os._exit(1)
         time.sleep(1)
 
-if __name__ == '__main__':
-    listener_thread = threading.Thread(target=listen_for_messages)
-    listener_thread.daemon = True
-    listener_thread.start()
-    app.run(host='0.0.0.0', port=5003)  # Run on a different port from the FLDIGI interface
+
+def connect():
+    while True:
+        try:
+            js8net.start_net(JS8CALL_HOST, JS8CALL_PORT)
+            log.info("Connected to JS8Call at %s:%s", JS8CALL_HOST, JS8CALL_PORT)
+            return
+        except OSError as e:
+            log.error("JS8Call not reachable (%s), retrying in 5 s", e)
+            time.sleep(5)
+
+
+def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        handlers=[
+            RotatingFileHandler("js8call_interface.log", maxBytes=1_000_000, backupCount=3),
+            logging.StreamHandler(),
+        ],
+    )
+    connect()
+    threading.Thread(target=listen_for_messages, daemon=True).start()
+    app.run(host=FLASK_HOST, port=FLASK_PORT)
+
+
+if __name__ == "__main__":
+    main()

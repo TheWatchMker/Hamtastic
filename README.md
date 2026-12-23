@@ -1,88 +1,116 @@
 # Hamtastic
-Using Python/Flask/Node-red to send messages from meshtastic to HF radios through js8call and FLdigi
 
-## You'll need to setup a venv and install the following Python packages:
-- venv keeps your python packages isolated so you dont have to worry about falling into library hell.
-- Flask: For creating the web server to handle HTTP requests.
-- pyserial: For serial communication with the Meshtastic device.
-- requests: For making HTTP requests to communicate with Node-RED.
-- json: For handling JSON data.
-- Js8net library: For JS8Call communications (make sure this library is installed).
-- Install these packages using pip:
-
+Relay text messages between a [Meshtastic](https://meshtastic.org) mesh and HF radio, using JS8Call and FLdigi, with Node-RED routing the traffic.
 
 ```
-mkdir -p ~/src/                                          # -p says to create the parent directories and not to die if the dir already exists.
-cd ~/src
-git clone https://github.com/TheWatchMker/Hamtastic      # clone the repo
+Meshtastic radio <-USB-> MeshtasticImport.py <-HTTP-> Node-RED <-HTTP-> Node-red-Js8call.py <-TCP-> JS8Call <-> HF rig
+                                                         ^
+                                                         +<--HTTP---> FLdigi bridge (not included, see below)
+```
+
+> **This keys your transmitter.** Once the flow is deployed, every text message received from the mesh is sent on HF under your callsign, with no confirmation step. Make sure that is legal where you operate, and that a control operator is in charge of the station.
+
+## What's here
+
+| File | Purpose |
+| --- | --- |
+| `MeshtasticImport.py` | Meshtastic <-> Node-RED bridge (port 5000) |
+| `Node-red-Js8call.py` | JS8Call <-> Node-RED bridge (port 5003) |
+| `Node-redFlow.json` | The Node-RED flow that connects them |
+| `tests/` | Tests that run without a radio |
+
+The flow also has nodes for an FLdigi bridge on port 5002, but that script is not in this repository yet. Until it is, Node-RED logs a connection error for the "Send to FLDIGI" node on each message; disable that node if you don't use it.
+
+## Install
+
+You need Python 3.10 or newer, Node-RED, and JS8Call.
+
+```
+git clone https://github.com/TheWatchMker/Hamtastic
 cd Hamtastic
-python -m venv .                                         # create the venv
-. bin/activate                                           # makes some env changes so we can pip install to our local venv.
-pip install flask pyserial requests json                 # install the stuff
-pip install pip@git+https://github.com/jfrancis42/js8net # Ensure the custom js8net library is available and installed as it is used in the JS8Call script.
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
-## Node-RED Dependencies
-The following Node-RED nodes are required:
+In JS8Call, open Settings > Reporting and turn on the TCP server API and "Accept TCP Requests" (port 2442). Also set the idle timeout to Disabled, or JS8Call stops transmitting when nobody touches the keyboard.
 
-- node-red-node-serialport: For serial communication.
-- node-red-dashboard: If using any UI components.
-- node-red-contrib-http-request: For making HTTP requests.
-- node-red-contrib-json: For handling JSON data.
-Install these nodes using the Node-RED palette manager or via npm:
+The JS8Call library used here targets the original JS8Call (2.x). For the JS8Call-improved fork, its author publishes [js8net-improved](https://github.com/jfrancis42/js8net-improved) instead, which has not been tested with Hamtastic.
+
+## Node-RED flow
+
+In the Node-RED editor, choose Import from the menu, select `Node-redFlow.json`, and deploy. It uses only built-in nodes.
+
+**Upgrading?** The addresses Node-RED listens on have changed, so update the flow and both scripts together.
+
+| Address | Used by |
+| --- | --- |
+| `POST /meshtastic/receive` | `MeshtasticImport.py` |
+| `POST /js8call/receive` | `Node-red-Js8call.py` |
+| `POST /receive_message` | FLdigi bridge |
+
+## Run
 
 ```
-npm install node-red-node-serialport node-red-dashboard node-red-contrib-http-request node-red-contrib-json
+.venv/bin/python MeshtasticImport.py
+.venv/bin/python Node-red-Js8call.py
 ```
 
-## Node-RED Flow Setup
-The key components of my Node-RED flow include:
-
-- HTTP In and HTTP Request nodes: For handling incoming and outgoing HTTP requests.
-- Inject nodes: For testing purposes and automated triggers.
-- Function nodes: For processing and preparing payloads.
-- Switch nodes: For routing messages based on conditions.
-- Debug nodes: For logging and debugging messages.
-
-## Python Script Setup
-I have two main Python scripts:
-- MeshtasticImport.py: Handles Meshtastic integration.
-- Node-red-Js8call.py: Handles JS8Call integration.
-- Make sure these scripts are set up to run as services or background processes on your Raspberry Pi. I recommend using systemd to manage these scripts.
-
-## Systemd setup
-### Example of systemd Service File:
-Create a service file for each Python script, e.g., /lib/systemd/system/meshtastic.service:
+To run them at boot, create `/etc/systemd/system/hamtastic-mesh.service`, changing the user and paths to match yours:
 
 ```
 [Unit]
-Description=Meshtastic Integration Service
+Description=Hamtastic Meshtastic bridge
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/python3 /path/to/MeshtasticImport.py
-WorkingDirectory=/path/to
-StandardOutput=inherit
-StandardError=inherit
-Restart=always
 User=pi
+WorkingDirectory=/home/pi/Hamtastic
+ExecStart=/home/pi/Hamtastic/.venv/bin/python MeshtasticImport.py
+Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 ```
-### Enable and start the service:
+
+Make a second copy named `hamtastic-js8call.service` that runs `Node-red-Js8call.py`. Keep `Restart=always`: that script exits when it loses JS8Call so that systemd can reconnect it. Then:
 
 ```
-sudo systemctl enable meshtastic.service
-sudo systemctl start meshtastic.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now hamtastic-mesh hamtastic-js8call
 ```
 
-## Node-RED Flow
-Import the Node-redFlow.json file into Node-RED:
+## Settings
 
-- Open the Node-RED editor.
-- Go to the menu (three horizontal lines) > Import > Clipboard.
-- Paste the contents of the Node-redFlow.json file.
-- Click "Import" and then deploy the flow.
+Set these as environment variables (`Environment=NAME=value` in the service file).
 
-Thanks to [JFrancis42](https://github.com/jfrancis42) for making [JS8Net](https://github.com/jfrancis42/js8net) - It's worked great. 
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `NODE_RED_URL` | see addresses above | Where a script posts received messages; set per script |
+| `MESHTASTIC_PORT` | auto-detect | e.g. `/dev/ttyUSB0`. **Set this if your rig's CAT cable is also on USB**, so it isn't probed |
+| `MESHTASTIC_BRIDGE_HOST`, `MESHTASTIC_BRIDGE_PORT` | `127.0.0.1`, `5000` | |
+| `JS8CALL_BRIDGE_HOST`, `JS8CALL_BRIDGE_PORT` | `127.0.0.1`, `5003` | |
+| `JS8CALL_HOST`, `JS8CALL_PORT` | `127.0.0.1`, `2442` | |
+| `JS8CALL_FORWARD_TYPES` | `RX.DIRECTED` | Comma-separated JS8Call message types to relay to the mesh |
+
+The bridges have no password. If you change a `BRIDGE_HOST` so other machines can connect, anyone who can reach that port can transmit on your radio.
+
+## HTTP API
+
+| Request | Body |
+| --- | --- |
+| `POST :5000/send_message` | `{"message": "text", "destination": "^all"}` |
+| `GET :5000/get_channels` | |
+| `POST :5000/set_channel` | `{"channel_index": 0, "channel_name": "name", "psk": "random"}` (`psk` optional; omit to keep the current key) |
+| `POST :5003/send_message` | `{"message": "text", "destination": "@ALLCALL"}` |
+
+## Tests
+
+```
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+```
+
+## Thanks
+
+Thanks to [JFrancis42](https://github.com/jfrancis42) for making [JS8Net](https://github.com/jfrancis42/js8net). It's worked great.

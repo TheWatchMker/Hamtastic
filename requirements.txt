@@ -1,0 +1,4 @@
+flask
+requests
+meshtastic
+js8net-legacy @ git+https://github.com/jfrancis42/js8net
