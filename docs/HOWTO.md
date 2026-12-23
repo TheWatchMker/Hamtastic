@@ -99,7 +99,63 @@ Then, in the main window:
 3. Set the computer's clock to update automatically. JS8 only decodes when both clocks agree to within a couple of seconds.
 4. Keep the outgoing message box empty. JS8Call holds Hamtastic's messages while something is typed there.
 
-**Test this without Hamtastic first.** From gateway A, send `<B's callsign> MSG TEST`. Gateway B should reply with an ACK by itself. If it doesn't, fix that before going on.
+### Rig settings
+
+Hamtastic never talks to the HF rig. JS8Call does, so get CAT, PTT and audio working there first, in its radio and audio settings. Two rigs we use:
+
+#### Icom IC-705
+
+It has a sound card and CAT built in, so one micro-USB data cable does it all. On Windows, install Icom's USB driver first.
+
+| On the radio | Set to |
+| --- | --- |
+| Mode | USB-D (USB with DATA on) |
+| DATA MOD | USB |
+| USB SEND, USB Keying | OFF, because PTT goes over CAT |
+
+| In JS8Call | Set to |
+| --- | --- |
+| Rig | Icom IC-705 |
+| Serial port | The one named **Serial Port A (CI-V)**. Port B isn't used. |
+| PTT method | CAT |
+| Mode | Data/Pkt |
+| Sound input and output | The radio's USB audio device |
+
+- If CAT fails, check that the baud rate matches, then try the other setting of **CI-V USB Echo Back** on the radio.
+- It gives 5 W on its battery and 10 W on 13.8 V. Use external power for a gateway.
+
+#### Xiegu G90
+
+It has no sound card or USB audio, so it needs an interface such as a DE-19 or Digirig, plus the CAT cable.
+
+| On the radio | Set to |
+| --- | --- |
+| Mode | U-D, chosen on the radio. In plain USB it can key up with no output. |
+| Input source | LINE |
+| AUX IN volume | About 8, then adjust |
+| AUX OUT volume | About 15, then adjust |
+| Power | 10 W or so |
+
+| In JS8Call | Set to |
+| --- | --- |
+| Rig | Xiegu G90 |
+| Baud rate | 19200 |
+| Mode | None, so JS8Call leaves the radio in U-D |
+| PTT method | CAT, or RTS if your interface keys that way |
+| Sound input and output | The interface's USB audio device |
+
+- **If it sticks in transmit** with a Digirig, set Force Control Lines to **Low** for both RTS and DTR when using CAT PTT.
+- Don't run it at its full 20 W. JS8 transmits continuously for each frame, which heats the finals.
+
+#### Both rigs
+
+- Lower the computer's output level until the rig's ALC barely moves.
+- The rig and the mesh radio both appear as serial ports. Always set the mesh radio's `port` in `config.toml`, or Hamtastic may open the rig's port by mistake.
+- The two ends can run different power. If one end hears well but isn't heard, raise its power or improve its antenna before changing anything in Hamtastic.
+
+### Test JS8Call by itself
+
+From gateway A, send `<B's callsign> MSG TEST`. Gateway B should reply with an ACK by itself. If it doesn't, fix that before going on.
 
 ## 5. Install Hamtastic
 
@@ -318,6 +374,7 @@ Incoming lines reach the mesh only if they contain your callsign or one of your 
 | **MeshCore disconnected** | Is it the USB companion firmware? Is the port right? Close the web client, and unplug and replug the radio. |
 | **Meshtastic disconnected** | Check the port. Close any app or web client using it over USB. |
 | **Permission denied** on Linux | Run the `usermod` line from step 5, then log out and back in. |
+| **The rig keys up with no power** | Check its data mode: USB-D on the IC-705, U-D on the G90. Then check the audio device and level. |
 | **The rig keys when Hamtastic starts** | It is opening the CAT cable's port. Set the mesh radio's `port` in `config.toml`. |
 | **Nothing shows when someone texts** | They're on a different channel, out of range, or using different radio settings from the gateway. |
 | **Not relayed: No HF prefix** | The text has to start with `HF:`, including the colon. |
@@ -326,7 +383,7 @@ Incoming lines reach the mesh only if they contain your callsign or one of your 
 | **Waiting to send: HF transmit is off** | Turn on the switch. |
 | **Waiting to send: Hourly limit reached** | Wait, or raise the limit in Settings. |
 | **JS8Call did not transmit** | Turn on TX and clear the outgoing message box. |
-| **Sent but never confirmed** | Can the other end decode you? Check frequency, both clocks, and that its AUTO is on. Repeat the JS8Call-only test in step 4. |
+| **Sent but never confirmed** | Can the other end decode you? Check frequency, both clocks, and that its AUTO is on. Repeat [Test JS8Call by itself](#test-js8call-by-itself). |
 | **HF text heard but not on the mesh** | It has to be addressed to your callsign or a group in Settings. |
 | **Dashboard won't open from a phone** | Set `host` and `password` in step 6, and allow Python through the computer's firewall. |
 
