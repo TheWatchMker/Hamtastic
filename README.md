@@ -8,6 +8,8 @@ your nodes <-LoRa-> gateway <-HF-> gateway <-LoRa-> their nodes
 
 > **This keys your transmitter.** Prefixed mesh messages go out on HF under your callsign without anyone approving each one. Make sure relaying other people's messages is legal where you operate, and that a control operator is in charge of the station. HF transmit is off until you switch it on in the dashboard. HF is not encrypted, so anything relayed can be read by anyone listening, even if it came from a private mesh channel.
 
+**New here? Follow the [step-by-step setup guide](docs/HOWTO.md).** It covers the mesh radios, JS8Call, a first test and troubleshooting.
+
 ## Install
 
 You need Python 3.11 or newer, a Meshtastic or MeshCore radio on USB, and JS8Call-improved, FLdigi, or both.
