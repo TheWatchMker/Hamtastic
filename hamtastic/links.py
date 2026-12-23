@@ -1,8 +1,9 @@
-"""Connections to the three radios' software: Meshtastic, JS8Call and FLdigi.
+"""Connections to the radios: Meshtastic, MeshCore, JS8Call and FLdigi.
 
 Each link has `connected`, `start()` and a blocking `send()`. A failed send raises
 LinkDown (nothing went out, try again later) or SendFailed (don't retry by itself).
 """
+import asyncio
 import json
 import logging
 import re
@@ -41,9 +42,12 @@ def split_text(text, limit=200):
 class MeshLink:
     """A Meshtastic radio on USB."""
 
+    confirms = True
+    BROADCAST = 0xFFFFFFFF
+
     def __init__(self, port, on_text):
         self.port = port
-        self.on_text = on_text  # on_text(sender_name, text)
+        self.on_text = on_text  # on_text(sender_name, text, channel); channel None = direct
         self.iface = None
         self._lost = threading.Event()
 
@@ -98,7 +102,8 @@ class MeshLink:
                 return
             text = packet.get("decoded", {}).get("text", "").strip()
             if text:
-                self.on_text(self._name(packet.get("fromId"), interface), text)
+                channel = packet.get("channel", 0) if packet.get("to") == self.BROADCAST else None
+                self.on_text(self._name(packet.get("fromId"), interface), text, channel)
         except Exception:
             log.exception("Could not process a mesh message")
 
@@ -142,6 +147,96 @@ class MeshLink:
                 iface.sendText(chunk, wantAck=True, onResponse=onAckNak, channelIndex=channel)
             except Exception as e:
                 raise (SendFailed if i else LinkDown)(f"Meshtastic error: {e}") from e
+
+
+class MeshCoreLink:
+    """A MeshCore radio on USB, running the USB companion firmware."""
+
+    confirms = False   # MeshCore doesn't acknowledge channel messages
+    MAX_BYTES = 130    # the protocol allows 133
+
+    def __init__(self, port, on_text):
+        self.port = port
+        self.on_text = on_text
+        self.connected = False
+        self._radio = None
+        self._channels = []
+        self._loop = asyncio.new_event_loop()
+
+    def start(self):
+        threading.Thread(target=self._loop.run_until_complete, args=(self._run(),), daemon=True).start()
+
+    async def _run(self):
+        from meshcore import EventType, MeshCore
+
+        while True:
+            radio = None
+            try:
+                radio = await MeshCore.create_serial(self.port)
+                if radio:
+                    await self._use(radio, EventType)
+            except Exception as e:
+                log.warning("MeshCore on %s: %s", self.port, e)
+            self.connected, self._radio = False, None
+            if radio:
+                try:
+                    await radio.disconnect()
+                except Exception as e:
+                    log.warning("Error closing the MeshCore connection: %s", e)
+            await asyncio.sleep(5)
+
+    async def _use(self, radio, EventType):
+        # The radio keeps messages that arrived while nobody was listening. They may be
+        # old, so discard them rather than put them on the air now.
+        while (await radio.commands.get_msg()).type not in (EventType.NO_MORE_MSGS, EventType.ERROR):
+            pass
+        channels = []
+        for index in range(40):
+            reply = await radio.commands.get_channel(index)
+            if reply.type == EventType.ERROR:
+                break
+            if reply.payload["channel_name"]:
+                channels.append({"index": index, "name": reply.payload["channel_name"]})
+        self._channels = channels
+
+        async def received(event):
+            self.receive(event.payload, (radio.self_info or {}).get("name", ""))
+
+        radio.subscribe(EventType.CHANNEL_MSG_RECV, received)
+        await radio.start_auto_message_fetching()
+        self._radio, self.connected = radio, True
+        log.info("Connected to MeshCore on %s", self.port)
+        while radio.is_connected:
+            await asyncio.sleep(1)
+        log.warning("Lost the MeshCore radio")
+
+    def receive(self, payload, own_name=""):
+        """Channel messages arrive as 'Name: text'; there is no other sender field."""
+        try:
+            name, colon, text = payload["text"].partition(": ")
+            if colon and text.strip() and name != own_name:
+                self.on_text(name.strip(), text.strip(), payload["channel_idx"])
+        except Exception:
+            log.exception("Could not process a MeshCore message")
+
+    def channels(self):
+        return self._channels if self.connected else []
+
+    def send(self, text, channel, on_result):
+        for i, chunk in enumerate(split_text(text, self.MAX_BYTES)):
+            if i:
+                time.sleep(3)
+            radio = self._radio
+            if radio is None:
+                raise (SendFailed if i else LinkDown)("MeshCore is not connected")
+            task = asyncio.run_coroutine_threadsafe(radio.commands.send_chan_msg(channel, chunk), self._loop)
+            try:
+                reply = task.result(timeout=20)
+            except Exception as e:
+                task.cancel()
+                raise SendFailed(f"MeshCore did not respond: {e or type(e).__name__}") from e
+            if reply.is_error():
+                raise SendFailed(f"MeshCore refused the message (is channel {channel} set up?)")
 
 
 class JS8CallLink:

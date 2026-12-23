@@ -104,8 +104,10 @@ details form { margin-top: 12px; }
       <div class="row">
         <label class="field">JS8Call prefix<input name="js8call_prefix"></label>
         <label class="field">FLdigi prefix<input name="fldigi_prefix"></label>
-        <label class="field">Mesh channel<select name="mesh_channel"></select></label>
+        <label class="field">Meshtastic channel<select name="mesh_channel"></select></label>
+        <label class="field">MeshCore channel<select name="meshcore_channel"></select></label>
       </div>
+      <small>Anyone on the chosen mesh channels can transmit on HF, so use private ones.</small>
       <div class="row">
         <label class="field">Automatic resends<input name="retries" type="number" min="0" max="10"></label>
         <label class="field">Wait for confirmation (min)<input name="retry_minutes" type="number" min="1" max="240"></label>
@@ -117,10 +119,11 @@ details form { margin-top: 12px; }
 </main>
 <script>
 const $ = (s) => document.querySelector(s);
-const NAMES = { mesh: "Mesh", js8call: "JS8Call", fldigi: "FLdigi" };
+const NAMES = { mesh: "Meshtastic", meshcore: "MeshCore", js8call: "JS8Call", fldigi: "FLdigi" };
 const STATUS = { queued: "Waiting to send", sending: "Sending now", sent: "Sent, can't be confirmed",
   waiting: "Sent, awaiting confirmation", confirmed: "Confirmed", unconfirmed: "Not confirmed",
   relayed: "Accepted for relay", "not relayed": "Not relayed" };
+const isMesh = (link) => link.startsWith("mesh");
 let state, settingsShown = false, setupOpened = false, drawn = "";
 
 function notice(text) { $("#notice").textContent = text || ""; }
@@ -151,8 +154,8 @@ function options(select, items) {
 
 function drawMessages() {
   const show = $("#filter").value;
-  const rows = state.messages.filter((m) => show === "all" || (show === "mesh" && m.link === "mesh") ||
-    (show === "hf" && m.link !== "mesh") || (show === "open" && ["unconfirmed", "waiting", "queued"].includes(m.status)));
+  const rows = state.messages.filter((m) => show === "all" || (show === "mesh" && isMesh(m.link)) ||
+    (show === "hf" && !isMesh(m.link)) || (show === "open" && ["unconfirmed", "waiting", "queued"].includes(m.status)));
   const key = show + JSON.stringify(rows);
   if (key === drawn) return;
   const focus = document.activeElement?.dataset?.key;
@@ -185,10 +188,15 @@ function draw() {
   $("#links").replaceChildren(...Object.entries(state.links).map(([k, v]) => el("span", v, `${NAMES[k]} ${v}`)));
   $("#hf_enabled").checked = s.hf_enabled;
   $("#all_traffic").checked = s.all_traffic;
-  options($("#send").link, Object.keys(NAMES).filter((k) => state.links[k] !== "off").map((k) => [k, NAMES[k]]));
-  const channels = state.channels.map((c) => [c.index, c.name]);
-  if (!channels.some(([i]) => i === s.mesh_channel)) channels.push([s.mesh_channel, `Channel ${s.mesh_channel}`]);
-  options($("#settings").mesh_channel, channels);
+  const on = Object.keys(NAMES).filter((k) => state.links[k] !== "off").map((k) => [k, NAMES[k]]);
+  options($("#send").link, state.links.mesh !== "off" && state.links.meshcore !== "off" ? [["meshes", "Both meshes"], ...on] : on);
+  for (const mesh of ["mesh", "meshcore"]) {
+    const select = $("#settings")[mesh + "_channel"], current = s[mesh + "_channel"];
+    const channels = state.channels[mesh].map((c) => [c.index, c.name]);
+    if (!channels.some(([i]) => i === current)) channels.push([current, `Channel ${current}`]);
+    options(select, channels);
+    select.parentElement.hidden = state.links[mesh] === "off";
+  }
   showTo();
   if (!settingsShown) fillSettings();
   if (!setupOpened && !s.groups.length && !s.default_to) $("#setup").open = true;
@@ -205,7 +213,7 @@ function fillSettings() {
 
 function showTo() {
   const s = state.settings;
-  $("#to").hidden = $("#send").link.value === "mesh";
+  $("#to").hidden = $("#send").link.value.startsWith("mesh");
   $("#send").to.placeholder = s.default_to || s.groups[0] || "Callsign or @GROUP";
 }
 

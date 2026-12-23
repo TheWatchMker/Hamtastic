@@ -1,12 +1,16 @@
 # Hamtastic
 
-Relays text messages between a [Meshtastic](https://meshtastic.org) mesh and HF radio, through [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) and FLdigi. One Python program, with a dashboard that keeps every message and lets you replay the ones nobody confirmed.
+Links local LoRa meshes over HF radio: a text from someone's [Meshtastic](https://meshtastic.org) or [MeshCore](https://github.com/meshcore-dev/MeshCore) node goes out on HF, and a gateway at the other end puts it on the mesh there. It works through [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) and FLdigi. It is one Python program, with a dashboard that keeps every message and lets you replay the ones nobody confirmed.
 
-> **This keys your transmitter.** Prefixed mesh messages go out on HF under your callsign without anyone approving each one. Make sure relaying other people's messages is legal where you operate, and that a control operator is in charge of the station. HF transmit is off until you switch it on in the dashboard.
+```
+your nodes <-LoRa-> gateway <-HF-> gateway <-LoRa-> their nodes
+```
+
+> **This keys your transmitter.** Prefixed mesh messages go out on HF under your callsign without anyone approving each one. Make sure relaying other people's messages is legal where you operate, and that a control operator is in charge of the station. HF transmit is off until you switch it on in the dashboard. HF is not encrypted, so anything relayed can be read by anyone listening, even if it came from a private mesh channel.
 
 ## Install
 
-You need Python 3.11 or newer, a Meshtastic radio on USB, and JS8Call-improved, FLdigi, or both.
+You need Python 3.11 or newer, a Meshtastic or MeshCore radio on USB, and JS8Call-improved, FLdigi, or both.
 
 ```
 git clone https://github.com/TheWatchMker/Hamtastic
@@ -24,6 +28,18 @@ Then open <http://localhost:8073>, set your groups under Settings, and turn on *
 
 **FLdigi:** set `enabled = true` under `[fldigi]` in `config.toml`. FLdigi's XML-RPC server (port 7362) is on by default.
 
+## Meshtastic, MeshCore, or both
+
+The two can't talk to each other, and a radio runs one or the other. For both, connect two radios. HF messages then go out on both meshes, and either one can send to HF. Hamtastic doesn't pass messages directly from one mesh to the other.
+
+MeshCore is off by default. Flash its radio with the **USB companion** firmware, then in `config.toml` set `enabled = true` and the `port` under `[meshcore]`, and the Meshtastic `port` too if you use both.
+
+**Use a private channel.** Create one with its own key for your group, on every node including the gateway, then choose it in Settings. Only that channel can use HF; direct messages and other channels can't. MeshCore's channel 0 and Meshtastic's default channel are public.
+
+## Linking two gateways
+
+Run Hamtastic at both ends. On each, set **Default HF destination** to the other gateway's callsign. `HF: dinner at 6` then goes to that gateway, which acknowledges it and puts it on its mesh. Turn on autoreply in JS8Call at both ends, or nothing is acknowledged. The acknowledgement means the far gateway has the message, not that a person has read it.
+
 ## Sending from the mesh
 
 | Mesh message | What happens |
@@ -34,7 +50,7 @@ Then open <http://localhost:8073>, set your groups under Settings, and turn on *
 | `FL: hello` | FLdigi |
 | `anything else` | Stays on the mesh |
 
-The sender's Meshtastic short name is added to the end. You can change both prefixes in Settings.
+The sender's Meshtastic short name or MeshCore name is added to the end. You can change both prefixes in Settings.
 
 ## What reaches the mesh
 
@@ -48,7 +64,8 @@ FLdigi has no addressing, so Hamtastic relays lines that mention your callsign o
 | --- | --- |
 | A callsign over JS8Call | Their JS8Call acknowledges it (they need autoreply on) |
 | A JS8Call group, or FLdigi | Never: there is no acknowledgement |
-| The mesh | At least one other node hears it |
+| Meshtastic | At least one other node hears it |
+| MeshCore | Never: channel messages have no acknowledgement |
 
 Without a confirmation, Hamtastic resends (twice by default, 10 minutes apart), then marks the message **Not confirmed**. Replay it from the dashboard whenever you like. Messages also wait while a radio is disconnected, for up to two hours.
 
@@ -90,7 +107,7 @@ Node-RED and the two separate scripts are no longer used. Stop them, then instal
 
 ## Development
 
-`hamtastic/links.py` talks to the radios, `bridge.py` decides what is relayed, `store.py` keeps messages, and `web.py` serves the dashboard. The tests simulate all three radios:
+`hamtastic/links.py` talks to the radios, `bridge.py` decides what is relayed, `store.py` keeps messages, and `web.py` serves the dashboard. The tests simulate all the radios:
 
 ```
 .venv/bin/pip install pytest

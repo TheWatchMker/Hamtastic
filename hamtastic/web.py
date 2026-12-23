@@ -4,7 +4,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, request
 
-from .bridge import GROUP, is_station
+from .bridge import GROUP, MESHES, NAMES, is_station
 
 PAGE = Path(__file__).with_name("dashboard.html")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
@@ -31,8 +31,8 @@ def clean_settings(changes, current):
             value = str(value).strip().upper()
             if not value.isalnum():
                 raise ValueError("A prefix must be letters or numbers")
-        elif key in ("mesh_channel", "retries", "retry_minutes", "hf_per_hour"):
-            low, high = {"mesh_channel": (0, 7), "retries": (0, 10),
+        elif key in ("mesh_channel", "meshcore_channel", "retries", "retry_minutes", "hf_per_hour"):
+            low, high = {"mesh_channel": (0, 7), "meshcore_channel": (0, 39), "retries": (0, 10),
                          "retry_minutes": (1, 240), "hf_per_hour": (1, 120)}[key]
             try:
                 value = int(value)
@@ -82,7 +82,7 @@ def create_app(bridge, password=""):
     @app.get("/api/state")
     def state():
         links = {}
-        for name in ("mesh", "js8call", "fldigi"):
+        for name in NAMES:
             link = getattr(bridge, name)
             links[name] = "off" if link is None else "connected" if link.connected else "disconnected"
         return jsonify(
@@ -90,7 +90,7 @@ def create_app(bridge, password=""):
             callsign=bridge.callsign(),
             js8call_version=bridge.js8call.version if bridge.js8call else "",
             transmitting=any(x and x.transmitting for x in (bridge.js8call, bridge.fldigi)),
-            channels=bridge.mesh.channels() if bridge.mesh else [],
+            channels={m: getattr(bridge, m).channels() if getattr(bridge, m) else [] for m in MESHES},
             settings=store.settings(),
             messages=store.recent(),
         )
@@ -99,9 +99,11 @@ def create_app(bridge, password=""):
     def send():
         data = body()
         link = data.get("link")
-        if link not in ("mesh", "js8call", "fldigi"):
-            raise ValueError("Choose mesh, js8call or fldigi")
-        return jsonify(id=bridge.queue(link, str(data.get("to") or ""), str(data.get("text") or "")))
+        targets = MESHES if link == "meshes" else (link,)
+        if not set(targets) <= set(NAMES):
+            raise ValueError("Choose meshes, mesh, meshcore, js8call or fldigi")
+        ids = [bridge.queue(t, str(data.get("to") or ""), str(data.get("text") or "")) for t in targets]
+        return jsonify(ids=ids)
 
     @app.post("/api/messages/<int:message_id>/replay")
     def replay(message_id):

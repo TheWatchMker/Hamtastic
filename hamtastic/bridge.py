@@ -16,6 +16,8 @@ GROUP = re.compile(r"@[A-Z0-9/]{2,}")
 TEXT_COMMANDS = {"", "MSG", ">", "FB", "HW CPY?", "SK", "RR", "QSL?", "QSL", "NO", "YES", "73"}
 EXPIRE_SECONDS = 2 * 3600
 MESH_GAP = 5  # seconds between mesh messages
+MESHES = ("mesh", "meshcore")
+NAMES = {"mesh": "Meshtastic", "meshcore": "MeshCore", "js8call": "JS8Call", "fldigi": "FLdigi"}
 
 
 def is_station(dest):
@@ -30,21 +32,22 @@ def for_hf(text):
 class Bridge:
     def __init__(self, store):
         self.store = store
-        self.mesh = self.js8call = self.fldigi = None
+        self.mesh = self.meshcore = self.js8call = self.fldigi = None
         self._hf_sent = deque()
 
     def start(self):
-        for link in (self.mesh, self.js8call, self.fldigi):
+        for link in (self.mesh, self.meshcore, self.js8call, self.fldigi):
             if link:
                 link.start()
-        for job in (self._mesh_worker, self._hf_worker, self._timer):
-            threading.Thread(target=self._forever, args=(job,), daemon=True).start()
+        jobs = [(self._mesh_worker, name) for name in MESHES] + [(self._hf_worker,), (self._timer,)]
+        for job, *args in jobs:
+            threading.Thread(target=self._forever, args=(job, *args), daemon=True).start()
 
     @staticmethod
-    def _forever(job):
+    def _forever(job, *args):
         while True:
             try:
-                job()
+                job(*args)
             except Exception:
                 log.exception("Unexpected error")
             time.sleep(1)
@@ -65,27 +68,33 @@ class Bridge:
                 return link, (match[1] or "").upper(), match[2]
         return None
 
-    def on_mesh_text(self, sender, text):
+    def on_mesh_text(self, source, sender, text, channel):
+        """A text from a mesh. Only the channel chosen in Settings may use HF, so a
+        private channel's key decides who can transmit."""
         parsed = self.parse_prefix(text)
-        if parsed is None:
-            self.store.add_incoming("mesh", sender, "", text, "not relayed", "No HF prefix")
+        ours = channel == self.store.settings()[f"{source}_channel"]
+        if parsed is None or not ours:
+            if ours:
+                self.store.add_incoming(source, sender, "", text, "not relayed", "No HF prefix")
+            elif parsed:
+                self.store.add_incoming(source, sender, "", text, "not relayed", "Not on the relay channel")
             return
         link, dest, body = parsed
         try:
             self.queue(link, dest, body, sender=sender, automatic=True)
         except ValueError as e:
-            self.store.add_incoming("mesh", sender, dest, text, "not relayed", str(e))
+            self.store.add_incoming(source, sender, dest, text, "not relayed", str(e))
         else:
-            self.store.add_incoming("mesh", sender, dest, text, "relayed")
+            self.store.add_incoming(source, sender, dest, text, "relayed")
 
     def queue(self, link, dest, text, sender="", automatic=False):
         """Queue an outgoing message. Raises ValueError if it can't be sent."""
-        if link == "mesh":
+        if getattr(self, link, None) is None:
+            raise ValueError(f"{NAMES[link]} is turned off in config.toml")
+        if link in MESHES:
             if not text.strip():
                 raise ValueError("The message is empty")
-            return self.store.add_outgoing("mesh", "", text.strip(), sender, automatic)
-        if getattr(self, link, None) is None:
-            raise ValueError(f"{link} is turned off in config.toml")
+            return self.store.add_outgoing(link, "", text.strip(), sender, automatic)
         settings = self.store.settings()
         dest = (dest or settings["default_to"] or next(iter(settings["groups"]), "")).strip().upper()
         if not dest and link == "js8call":
@@ -139,13 +148,16 @@ class Bridge:
         self.store.add_incoming(link, sender, dest, text, "relayed" if wanted else "not relayed",
                                 "" if wanted else "Not to us")
         if wanted:
-            self.store.add_outgoing("mesh", "", relayed_text, sender, automatic=True)
+            for mesh in MESHES:
+                if getattr(self, mesh):
+                    self.store.add_outgoing(mesh, "", relayed_text, sender, automatic=True)
 
     # -- sending ------------------------------------------------------------
-    def _mesh_worker(self):
-        if not self.mesh or not self.mesh.connected:
+    def _mesh_worker(self, name="mesh"):
+        mesh = getattr(self, name)
+        if not mesh or not mesh.connected:
             return
-        for message in self.store.next_queued(["mesh"])[:1]:
+        for message in self.store.next_queued([name])[:1]:
             if not self.store.claim(message["id"]):
                 return
             settings = self.store.settings()
@@ -158,8 +170,8 @@ class Bridge:
                 else:
                     self.store.update(message_id, detail=detail)
 
-            self._attempt(message, lambda: self.mesh.send(message["text"], settings["mesh_channel"], result),
-                          "waiting")
+            self._attempt(message, lambda: mesh.send(message["text"], settings[f"{name}_channel"], result),
+                          "waiting" if mesh.confirms else "sent")
             time.sleep(MESH_GAP)
 
     def hf_hold(self, message, settings):
@@ -168,7 +180,7 @@ class Bridge:
         if not settings["hf_enabled"]:
             return "HF transmit is off"
         if link is None or not link.connected:
-            return "Waiting for " + {"js8call": "JS8Call", "fldigi": "FLdigi"}[message["link"]]
+            return "Waiting for " + NAMES[message["link"]]
         if not self.callsign():
             return "Set your callsign first"
         if any(other and other.transmitting for other in (self.js8call, self.fldigi)):
@@ -217,7 +229,7 @@ class Bridge:
             log.exception("Message %s failed", message_id)
             self.store.update(message_id, status="unconfirmed", detail=f"Error: {e}")
         else:
-            if message["link"] != "mesh":
+            if message["link"] not in MESHES:
                 self._hf_sent.append(time.monotonic())
             wait = self.store.settings()["retry_minutes"] * 60
             self.store.finish_sending(message_id, status, time.time() + wait)

@@ -8,6 +8,10 @@ enabled = true
 port = ""             # e.g. "/dev/ttyUSB0" or "COM5". Set this if your rig's CAT
                       # cable is also on USB, so Hamtastic doesn't open it.
 
+[meshcore]
+enabled = false       # needs its own radio with MeshCore's USB companion firmware
+port = ""             # required, and then set the Meshtastic port above as well
+
 [js8call]
 enabled = true
 host = "127.0.0.1"

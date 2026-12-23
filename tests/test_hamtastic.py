@@ -10,13 +10,13 @@ from xmlrpc.server import SimpleXMLRPCServer
 import pytest
 
 from hamtastic.bridge import Bridge
-from hamtastic.links import FldigiLink, JS8CallLink, LinkDown, MeshLink, split_text
+from hamtastic.links import FldigiLink, JS8CallLink, LinkDown, MeshCoreLink, MeshLink, split_text
 from hamtastic.store import Store
 from hamtastic.web import create_app
 
 
 class FakeMesh:
-    connected = True
+    connected = confirms = True
 
     def __init__(self):
         self.sent, self.results, self.start = [], [], lambda: None
@@ -66,24 +66,24 @@ def wait_for(check, seconds=10):
 # -- mesh -> HF -------------------------------------------------------------
 def test_only_prefixed_mesh_texts_go_to_hf(bridge):
     for text in ("hello", "HFhello", "the HF: band", "HF:", "HF bob: hi"):
-        bridge.on_mesh_text("BOB", text)
+        bridge.on_mesh_text("mesh", "BOB", text, 0)
         bridge._hf_worker()
     assert bridge.js8call.sent == []
-    bridge.on_mesh_text("BOB", "hf: hello  there 😀")
+    bridge.on_mesh_text("mesh", "BOB", "hf: hello  there 😀", 0)
     bridge._hf_worker()
     assert bridge.js8call.sent == ["@CLUB HELLO THERE -BOB"]
     assert statuses(bridge) == ["sent"]
 
 
 def test_fldigi_message_identifies_the_station(bridge):
-    bridge.on_mesh_text("BOB", "FL: hi")
+    bridge.on_mesh_text("mesh", "BOB", "FL: hi", 0)
     bridge._hf_worker()
     assert bridge.fldigi.sent == ["@CLUB DE W3XYZ HI -BOB DE W3XYZ"]
 
 
 def test_transmit_switch_holds_messages(bridge):
     bridge.store.save_settings({"hf_enabled": False})
-    bridge.on_mesh_text("BOB", "HF: hi")
+    bridge.on_mesh_text("mesh", "BOB", "HF: hi", 0)
     bridge._hf_worker()
     assert bridge.js8call.sent == [] and statuses(bridge) == ["queued"]
     bridge.store.save_settings({"hf_enabled": True})
@@ -94,7 +94,7 @@ def test_transmit_switch_holds_messages(bridge):
 def test_hourly_limit_applies_to_relayed_messages_only(bridge):
     bridge.store.save_settings({"hf_per_hour": 1})
     for _ in range(3):
-        bridge.on_mesh_text("BOB", "HF: hi")
+        bridge.on_mesh_text("mesh", "BOB", "HF: hi", 0)
         bridge._hf_worker()
     assert len(bridge.js8call.sent) == 1
     bridge.queue("js8call", "", "from the dashboard")
@@ -104,7 +104,7 @@ def test_hourly_limit_applies_to_relayed_messages_only(bridge):
 
 # -- confirmation and replay ------------------------------------------------
 def test_acknowledgement_confirms(bridge):
-    bridge.on_mesh_text("BOB", "HF K1ABC: hi")
+    bridge.on_mesh_text("mesh", "BOB", "HF K1ABC: hi", 0)
     bridge._hf_worker()
     assert bridge.js8call.sent == ["K1ABC MSG HI -BOB"]
     bridge.on_directed("N0PE", "W3XYZ", "ACK", "")
@@ -240,7 +240,7 @@ def test_js8call_link_end_to_end(bridge):
     bridge.js8call = JS8CallLink("127.0.0.1", radio.port, bridge.on_directed)
     bridge.start()
     assert wait_for(lambda: bridge.callsign() == "W3XYZ")
-    bridge.on_mesh_text("BOB", "HF K1ABC: hi")
+    bridge.on_mesh_text("mesh", "BOB", "HF K1ABC: hi", 0)
     assert wait_for(lambda: statuses(bridge, "js8call") == ["confirmed"])
     assert radio.sent == ["K1ABC MSG HI -BOB"]
     radio.emit("RX.DIRECTED", "W3XYZ MSG HELLO BOB ♢ ", FROM="K1ABC", TO="W3XYZ", CMD=" MSG")
@@ -285,13 +285,93 @@ def test_mesh_link_acks_and_names():
         myInfo=SimpleNamespace(my_node_num=1), nodes={"!0000beef": {"user": {"shortName": "BOB"}}},
         sendText=lambda text, **k: callbacks.append(k["onResponse"]))
     link._receive({"from": 1, "fromId": "!00000001", "decoded": {"text": "own"}}, link.iface)
-    link._receive({"from": 2, "fromId": "!0000beef", "decoded": {"text": "hi"}}, link.iface)
-    assert got == [("BOB", "hi")]
+    link._receive({"from": 2, "fromId": "!0000beef", "to": 0xFFFFFFFF, "channel": 2,
+                   "decoded": {"text": "hi"}}, link.iface)
+    link._receive({"from": 2, "fromId": "!0000beef", "to": 1, "decoded": {"text": "direct"}}, link.iface)
+    assert got == [("BOB", "hi", 2), ("BOB", "direct", None)]
     for reason in ("NONE", "MAX_RETRANSMIT"):
         link.send("hello", 0, lambda *a: results.append(a))
         callbacks[-1]({"decoded": {"routing": {"errorReason": reason}}})
     assert [ok for ok, _ in results] == [True, False]
     assert callbacks[0].__name__ == "onAckNak"  # the library checks for this name
+
+
+def test_only_the_relay_channel_can_use_hf(bridge):
+    bridge.on_mesh_text("mesh", "EVE", "HF: from another channel", 3)
+    bridge.on_mesh_text("mesh", "EVE", "HF: direct message", None)
+    bridge.on_mesh_text("meshcore", "EVE", "HF: public channel", 0)
+    assert statuses(bridge) == []
+    bridge.on_mesh_text("meshcore", "BOB", "HF: hi", 1)
+    assert statuses(bridge) == ["queued"]
+
+
+def test_hf_goes_to_both_meshes(bridge):
+    bridge.meshcore = FakeMesh()
+    bridge.meshcore.confirms = False
+    bridge.on_directed("K1ABC", "@CLUB", "", "hi")
+    bridge._mesh_worker("mesh")
+    bridge._mesh_worker("meshcore")
+    assert bridge.mesh.sent == bridge.meshcore.sent == ["K1ABC>@CLUB: hi"]
+    assert statuses(bridge, "mesh") == ["waiting"] and statuses(bridge, "meshcore") == ["sent"]
+
+
+def test_mesh_to_mesh_over_hf(bridge, tmp_path):
+    """A node, its gateway, HF, the far gateway, and both meshes there."""
+    far = Bridge(Store(tmp_path / "far.db"))
+    far.mesh, far.meshcore, far.js8call = FakeMesh(), FakeMesh(), FakeHF()
+    far.js8call.callsign = "K1ABC"
+    bridge.store.save_settings({"default_to": "K1ABC"})
+    bridge.on_mesh_text("mesh", "BOB", "HF: dinner at 6", 0)
+    bridge._hf_worker()
+    to, command, text = bridge.js8call.sent[0].split(" ", 2)
+    far.on_directed("W3XYZ", to, command, text)
+    bridge.on_directed("K1ABC", "W3XYZ", "ACK", "")
+    far._mesh_worker("mesh")
+    far._mesh_worker("meshcore")
+    assert far.mesh.sent == far.meshcore.sent == ["W3XYZ: DINNER AT 6 -BOB"]
+    assert statuses(bridge) == ["confirmed"]
+
+
+def test_meshcore_link_with_simulated_radio():
+    """Runs the real meshcore library against a radio on a pseudo-terminal."""
+    pty = pytest.importorskip("pty")
+    import os
+    import tty
+    radio, port = pty.openpty()
+    tty.setraw(port)
+    waiting, sent, got = [b"BOB: old news"], [], []
+
+    def emit(frame):
+        os.write(radio, b">" + len(frame).to_bytes(2, "little") + frame)
+
+    def run():
+        buffer = b""
+        while True:
+            buffer += os.read(radio, 1024)
+            while len(buffer) >= 3 and len(buffer) >= 3 + (size := int.from_bytes(buffer[1:3], "little")):
+                frame, buffer = buffer[3:3 + size], buffer[3 + size:]
+                if frame[0] == 0x01:    # app start -> self info
+                    emit(b"\x05" + bytes(57) + b"GATE")
+                elif frame[0] == 0x0A:  # next message
+                    emit(b"\x08\x01\xff\x00" + bytes(4) + waiting.pop(0) if waiting else b"\x0a")
+                elif frame[0] == 0x1F:  # channel info
+                    index = frame[1]
+                    name = {0: b"Public", 1: b"Family"}.get(index, b"")
+                    emit(b"\x12" + bytes([index]) + name.ljust(32, b"\0") + bytes(16) if index < 8 else b"\x01\x02")
+                elif frame[0] == 0x03:  # channel message
+                    sent.append((frame[2], frame[7:].decode()))
+                    emit(b"\x00")
+
+    threading.Thread(target=run, daemon=True).start()
+    link = MeshCoreLink(os.ttyname(port), lambda *a: got.append(a))
+    link.start()
+    assert wait_for(lambda: link.connected, 20)
+    assert link.channels() == [{"index": 0, "name": "Public"}, {"index": 1, "name": "Family"}]
+    link.send("word " * 40, 1, None)
+    assert [c for c, _ in sent] == [1, 1] and all(len(t) <= 130 for _, t in sent)
+    waiting.append(b"BOB: HF: hi")
+    emit(b"\x83")
+    assert wait_for(lambda: got == [("BOB", "HF: hi", 1)])  # and not the old news
 
 
 # -- dashboard --------------------------------------------------------------

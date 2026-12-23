@@ -12,7 +12,8 @@ DEFAULTS = {
     "default_to": "",         # where "HF: text" goes; blank = first group
     "js8call_prefix": "HF",
     "fldigi_prefix": "FL",
-    "mesh_channel": 0,
+    "mesh_channel": 0,        # Meshtastic channel to use, in both directions
+    "meshcore_channel": 1,    # same for MeshCore, where 0 is the public channel
     "retries": 2,             # automatic resends when no confirmation arrives
     "retry_minutes": 10,      # how long to wait for a confirmation
     "hf_per_hour": 12,        # limit on automatic HF transmissions

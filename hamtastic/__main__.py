@@ -2,12 +2,13 @@
 import argparse
 import logging
 import tomllib
+from functools import partial
 from pathlib import Path
 
 from waitress import serve
 
 from .bridge import Bridge
-from .links import FldigiLink, JS8CallLink, MeshLink
+from .links import FldigiLink, JS8CallLink, MeshCoreLink, MeshLink
 from .store import Store
 from .web import create_app
 
@@ -27,15 +28,24 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     config = load_config(args.config)
-    mesh, js8call, fldigi, web = (config.get(k, {}) for k in ("meshtastic", "js8call", "fldigi", "web"))
+    mesh, meshcore, js8call, fldigi, web = (
+        config.get(k, {}) for k in ("meshtastic", "meshcore", "js8call", "fldigi", "web"))
     host, port, password = web.get("host", "127.0.0.1"), web.get("port", 8073), web.get("password", "")
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
         parser.error("set a [web] password before opening the dashboard to your network: "
                      "anyone who can reach it can transmit")
 
+    if meshcore.get("enabled", False):
+        if not meshcore.get("port"):
+            parser.error("set the [meshcore] port")
+        if mesh.get("enabled", True) and not mesh.get("port"):
+            parser.error("with both mesh radios on USB, set the [meshtastic] port too")
+
     bridge = Bridge(Store(config.get("database", "hamtastic.db")))
     if mesh.get("enabled", True):
-        bridge.mesh = MeshLink(mesh.get("port", ""), bridge.on_mesh_text)
+        bridge.mesh = MeshLink(mesh.get("port", ""), partial(bridge.on_mesh_text, "mesh"))
+    if meshcore.get("enabled", False):
+        bridge.meshcore = MeshCoreLink(meshcore["port"], partial(bridge.on_mesh_text, "meshcore"))
     if js8call.get("enabled", True):
         bridge.js8call = JS8CallLink(js8call.get("host", "127.0.0.1"), js8call.get("port", 2442),
                                      bridge.on_directed)
