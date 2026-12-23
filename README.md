@@ -1,88 +1,125 @@
 # Hamtastic
-Using Python/Flask/Node-red to send messages from meshtastic to HF radios through js8call and FLdigi
 
-## You'll need to setup a venv and install the following Python packages:
-- venv keeps your python packages isolated so you dont have to worry about falling into library hell.
-- Flask: For creating the web server to handle HTTP requests.
-- pyserial: For serial communication with the Meshtastic device.
-- requests: For making HTTP requests to communicate with Node-RED.
-- json: For handling JSON data.
-- Js8net library: For JS8Call communications (make sure this library is installed).
-- Install these packages using pip:
-
+Links local LoRa meshes over HF radio: a text from someone's [Meshtastic](https://meshtastic.org) or [MeshCore](https://github.com/meshcore-dev/MeshCore) node goes out on HF, and a gateway at the other end puts it on the mesh there. It works through [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) and FLdigi. It is one Python program, with a dashboard that keeps every message and lets you replay the ones nobody confirmed.
 
 ```
-mkdir -p ~/src/                                          # -p says to create the parent directories and not to die if the dir already exists.
-cd ~/src
-git clone https://github.com/TheWatchMker/Hamtastic      # clone the repo
+your nodes <-LoRa-> gateway <-HF-> gateway <-LoRa-> their nodes
+```
+
+> **This keys your transmitter.** Prefixed mesh messages go out on HF under your callsign without anyone approving each one. Make sure relaying other people's messages is legal where you operate, and that a control operator is in charge of the station. HF transmit is off until you switch it on in the dashboard. HF is not encrypted, so anything relayed can be read by anyone listening, even if it came from a private mesh channel.
+
+**New here? Follow the [step-by-step setup guide](docs/HOWTO.md).** It covers the mesh radios, JS8Call, a first test and troubleshooting.
+
+## Install
+
+You need Python 3.11 or newer, a Meshtastic or MeshCore radio on USB, and JS8Call-improved, FLdigi, or both.
+
+```
+git clone https://github.com/TheWatchMker/Hamtastic
 cd Hamtastic
-python -m venv .                                         # create the venv
-. bin/activate                                           # makes some env changes so we can pip install to our local venv.
-pip install flask pyserial requests json                 # install the stuff
-pip install pip@git+https://github.com/jfrancis42/js8net # Ensure the custom js8net library is available and installed as it is used in the JS8Call script.
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m hamtastic
 ```
 
-## Node-RED Dependencies
-The following Node-RED nodes are required:
+On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`.
 
-- node-red-node-serialport: For serial communication.
-- node-red-dashboard: If using any UI components.
-- node-red-contrib-http-request: For making HTTP requests.
-- node-red-contrib-json: For handling JSON data.
-Install these nodes using the Node-RED palette manager or via npm:
+Then open <http://localhost:8073>, set your groups under Settings, and turn on **Transmit on HF**.
 
-```
-npm install node-red-node-serialport node-red-dashboard node-red-contrib-http-request node-red-contrib-json
-```
+**JS8Call-improved:** in Settings > Reporting, enable the TCP server API and accept TCP requests (port 2442). Leave its message box empty, because JS8Call holds queued messages while something is typed there.
 
-## Node-RED Flow Setup
-The key components of my Node-RED flow include:
+**FLdigi:** set `enabled = true` under `[fldigi]` in `config.toml`. FLdigi's XML-RPC server (port 7362) is on by default.
 
-- HTTP In and HTTP Request nodes: For handling incoming and outgoing HTTP requests.
-- Inject nodes: For testing purposes and automated triggers.
-- Function nodes: For processing and preparing payloads.
-- Switch nodes: For routing messages based on conditions.
-- Debug nodes: For logging and debugging messages.
+## Meshtastic, MeshCore, or both
 
-## Python Script Setup
-I have two main Python scripts:
-- MeshtasticImport.py: Handles Meshtastic integration.
-- Node-red-Js8call.py: Handles JS8Call integration.
-- Make sure these scripts are set up to run as services or background processes on your Raspberry Pi. I recommend using systemd to manage these scripts.
+The two can't talk to each other, and a radio runs one or the other. For both, connect two radios. HF messages then go out on both meshes, and either one can send to HF. Hamtastic doesn't pass messages directly from one mesh to the other.
 
-## Systemd setup
-### Example of systemd Service File:
-Create a service file for each Python script, e.g., /lib/systemd/system/meshtastic.service:
+MeshCore is off by default. Flash its radio with the **USB companion** firmware, then in `config.toml` set `enabled = true` and the `port` under `[meshcore]`, and the Meshtastic `port` too if you use both.
+
+**Use a private channel.** Create one with its own key for your group, on every node including the gateway, then choose it in Settings. Only that channel can use HF; direct messages and other channels can't. MeshCore's channel 0 and Meshtastic's default channel are public.
+
+## Linking two gateways
+
+Run Hamtastic at both ends. On each, set **Default HF destination** to the other gateway's callsign. `HF: dinner at 6` then goes to that gateway, which acknowledges it and puts it on its mesh. Turn on autoreply in JS8Call at both ends, or nothing is acknowledged. The acknowledgement means the far gateway has the message, not that a person has read it.
+
+## Sending from the mesh
+
+| Mesh message | What happens |
+| --- | --- |
+| `HF: net check in` | JS8Call, to your default destination |
+| `HF K1ABC: running late` | JS8Call, to K1ABC, who can confirm it |
+| `HF @CLUB: hello` | JS8Call, to a group |
+| `FL: hello` | FLdigi |
+| `anything else` | Stays on the mesh |
+
+The sender's Meshtastic short name or MeshCore name is added to the end. You can change both prefixes in Settings.
+
+## What reaches the mesh
+
+Messages to your callsign and to the groups in Settings. Turn on **Relay all HF traffic** to pass on every text heard; heartbeats, signal reports and queries are never relayed.
+
+FLdigi has no addressing, so Hamtastic relays lines that mention your callsign or one of your groups. With all traffic on, it relays every line FLdigi decodes, noise included, so set FLdigi's squelch first.
+
+## Confirmation and replay
+
+| Sent to | Confirmed when |
+| --- | --- |
+| A callsign over JS8Call | Their JS8Call acknowledges it (they need autoreply on) |
+| A JS8Call group, or FLdigi | Never: there is no acknowledgement |
+| Meshtastic | At least one other node hears it |
+| MeshCore | Never: channel messages have no acknowledgement |
+
+Without a confirmation, Hamtastic resends (twice by default, 10 minutes apart), then marks the message **Not confirmed**. Replay it from the dashboard whenever you like. Messages also wait while a radio is disconnected, for up to two hours.
+
+## Configuration
+
+Copy `config.example.toml` to `config.toml` for connection settings. Two are worth knowing:
+
+- **`[meshtastic] port`**: set this if your rig's CAT cable is also on USB, so Hamtastic doesn't open it by mistake.
+- **`[web] host` and `password`**: set the host to `0.0.0.0` and choose a password to use the dashboard from your phone. The connection isn't encrypted, so keep it on your own network.
+
+## Run at boot (Linux)
+
+Create `/etc/systemd/system/hamtastic.service`, changing the user and paths to match yours:
 
 ```
 [Unit]
-Description=Meshtastic Integration Service
+Description=Hamtastic
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/python3 /path/to/MeshtasticImport.py
-WorkingDirectory=/path/to
-StandardOutput=inherit
-StandardError=inherit
-Restart=always
 User=pi
+WorkingDirectory=/home/pi/Hamtastic
+ExecStart=/home/pi/Hamtastic/.venv/bin/python -m hamtastic
+Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 ```
-### Enable and start the service:
 
 ```
-sudo systemctl enable meshtastic.service
-sudo systemctl start meshtastic.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now hamtastic
 ```
 
-## Node-RED Flow
-Import the Node-redFlow.json file into Node-RED:
+## Upgrading from the Node-RED version
 
-- Open the Node-RED editor.
-- Go to the menu (three horizontal lines) > Import > Clipboard.
-- Paste the contents of the Node-redFlow.json file.
-- Click "Import" and then deploy the flow.
+Node-RED and the two separate scripts are no longer used. Stop them, then install as above. The original JS8Call isn't supported or tested. Rename channels and change their keys in the Meshtastic app.
 
-Thanks to [JFrancis42](https://github.com/jfrancis42) for making [JS8Net](https://github.com/jfrancis42/js8net) - It's worked great. 
+## Development
+
+`hamtastic/links.py` talks to the radios, `bridge.py` decides what is relayed, `store.py` keeps messages, and `web.py` serves the dashboard. The tests simulate all the radios:
+
+```
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+```
+
+## Thanks
+
+Thanks to [JFrancis42](https://github.com/jfrancis42) for [JS8Net](https://github.com/jfrancis42/js8net), which the first version was built on, and to [yNosGR](https://github.com/yNosGR) for the install instructions.
+
+## License
+
+[MIT](LICENSE)

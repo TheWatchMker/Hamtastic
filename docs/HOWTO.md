@@ -1,0 +1,390 @@
+# How to set up a Hamtastic gateway
+
+This takes you from bare radios to a text that leaves one person's node, crosses HF, and arrives on nodes at the other end.
+
+```
+your nodes <-LoRa-> gateway A <-HF-> gateway B <-LoRa-> their nodes
+```
+
+Do every step at **both** gateways unless it says otherwise.
+
+1. [What you need](#1-what-you-need)
+2. [Read this before transmitting](#2-read-this-before-transmitting)
+3. [Set up the mesh radio](#3-set-up-the-mesh-radio): MeshCore, Meshtastic, or both
+4. [Set up JS8Call-improved](#4-set-up-js8call-improved)
+5. [Install Hamtastic](#5-install-hamtastic)
+6. [Write config.toml](#6-write-configtoml)
+7. [Start it and choose your settings](#7-start-it-and-choose-your-settings)
+8. [First test](#8-first-test)
+9. [Everyday use](#9-everyday-use)
+10. [Start automatically](#10-start-automatically)
+11. [FLdigi (optional)](#11-fldigi-optional)
+12. [Troubleshooting](#12-troubleshooting)
+
+## 1. What you need
+
+At each gateway:
+
+- A licensed operator and an HF rig already working with JS8Call-improved
+- A computer (Windows, Linux or Raspberry Pi) with Python 3.11 or newer
+- A LoRa radio on USB for the mesh. A radio runs MeshCore or Meshtastic, not both, so using both takes two radios.
+- A USB **data** cable. Many charging cables carry no data.
+
+Each person needs their own node running the same mesh firmware as their gateway. The two ends don't have to use the same mesh.
+
+**Which mesh?**
+
+| | MeshCore | Meshtastic |
+| --- | --- | --- |
+| Who relays | Repeaters only | Every node by default |
+| Best when | There are repeaters in range | There are few or no repeaters |
+| Hamtastic can tell a node heard the message | No | Yes, at least one node |
+
+If your people already carry one, use that one.
+
+## 2. Read this before transmitting
+
+- **You are responsible for what goes out.** Anyone on your relay channel can transmit under your callsign.
+- **HF isn't encrypted.** Everything relayed is public, even from a private mesh channel. Tell your group.
+- **Stay with the station while HF transmit is on.** In the US, unattended digital stations on HF are limited by [47 CFR 97.221](https://www.law.cornell.edu/cfr/text/47/97.221) to certain band segments, or to replying to an attended station with a signal of 500 Hz or less. The usual JS8 calling frequencies may be outside those segments.
+- **Passing messages for unlicensed people** is covered by [47 CFR 97.115](https://www.law.cornell.edu/cfr/text/47/97.115). It is more restricted when the other station is in another country.
+
+This is a pointer to the rules, not legal advice. Outside the US, check your own.
+
+## 3. Set up the mesh radio
+
+Set up the section that matches your mesh, or both.
+
+### MeshCore
+
+1. Open the [MeshCore flasher](https://flasher.meshcore.io) in Chrome or Edge, choose your board, and flash the **USB companion** firmware. The Bluetooth version won't work with Hamtastic.
+2. Connect to it with the [MeshCore web client](https://app.meshcore.nz) over USB, and give the gateway a name such as `GATEWAY`.
+3. Set the radio to match your local repeaters. The MeshCore FAQ lists 910.525 MHz, SF7, 62.5 kHz bandwidth and CR5 for the US and Canada, but use whatever your repeaters use. All four must match.
+4. Add a private channel for your group in **slot 1**. Slot 0 is the public channel.
+5. Add a channel with the same name and secret key to everyone's nodes. Share the key privately. Repeaters pass the messages along without needing it.
+6. Send a test text on that channel from a personal node and check that the gateway receives it.
+7. **Close the web client.** Only one program can use the USB port.
+
+### Meshtastic
+
+1. Flash the radio with the [Meshtastic flasher](https://flasher.meshtastic.org), then set your region in the Meshtastic app.
+2. Use the same modem preset as your local mesh.
+3. **Leave the primary channel (0) alone.** Its name sets the frequency, so renaming it can move you off the frequency your local mesh uses.
+4. Add a **secondary** channel for your group, such as channel 1, with its own name and key.
+5. Share that channel with everyone's nodes by QR code, choosing to **add** it rather than replace their channels.
+6. Send a test text on that channel from a personal node and check that the gateway receives it.
+7. Disconnect the app or web client from the gateway.
+
+## 4. Set up JS8Call-improved
+
+Get [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved). The original JS8Call isn't supported.
+
+In its settings:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| My Callsign | Your callsign | Hamtastic reads it from here |
+| Enable TCP Server API | On | How Hamtastic connects |
+| Accept TCP Requests | On | Lets Hamtastic send |
+| TCP Server Hostname, Port | `127.0.0.1`, `2442` | The defaults Hamtastic expects |
+| Turn autoreply on at startup | On | Autoreply sends the confirmations |
+| Ask for confirmation before sending autoreply transmissions | Off | Otherwise each confirmation waits for a click |
+| Idle timeout - disable autoreply after | `Disabled` | Otherwise confirmations stop when nobody touches the computer |
+| Transmitter (TX) off at startup | Off | Otherwise nothing is sent after a restart |
+
+Then, in the main window:
+
+1. Turn on **TX** and **AUTO**.
+2. Tune both gateways to the same dial frequency.
+3. Set the computer's clock to update automatically. JS8 only decodes when both clocks agree to within a couple of seconds.
+4. Keep the outgoing message box empty. JS8Call holds Hamtastic's messages while something is typed there.
+
+### Rig settings
+
+Hamtastic never talks to the HF rig. JS8Call does, so get CAT, PTT and audio working there first, in its radio and audio settings. Two rigs we use:
+
+#### Icom IC-705
+
+It has a sound card and CAT built in, so one micro-USB data cable does it all. On Windows, install Icom's USB driver first.
+
+| On the radio | Set to |
+| --- | --- |
+| Mode | USB-D (USB with DATA on) |
+| DATA MOD | USB |
+| USB SEND, USB Keying | OFF, because PTT goes over CAT |
+
+| In JS8Call | Set to |
+| --- | --- |
+| Rig | Icom IC-705 |
+| Serial port | The one named **Serial Port A (CI-V)**. Port B isn't used. |
+| PTT method | CAT |
+| Mode | Data/Pkt |
+| Sound input and output | The radio's USB audio device |
+
+- If CAT fails, check that the baud rate matches, then try the other setting of **CI-V USB Echo Back** on the radio.
+- It gives 5 W on its battery and 10 W on 13.8 V. Use external power for a gateway.
+
+#### Xiegu G90
+
+It has no sound card or USB audio, so it needs an interface such as a DE-19 or Digirig, plus the CAT cable.
+
+| On the radio | Set to |
+| --- | --- |
+| Mode | U-D, chosen on the radio. In plain USB it can key up with no output. |
+| Input source | LINE |
+| AUX IN volume | About 8, then adjust |
+| AUX OUT volume | About 15, then adjust |
+| Power | 10 W or so |
+
+| In JS8Call | Set to |
+| --- | --- |
+| Rig | Xiegu G90 |
+| Baud rate | 19200 |
+| Mode | None, so JS8Call leaves the radio in U-D |
+| PTT method | CAT, or RTS if your interface keys that way |
+| Sound input and output | The interface's USB audio device |
+
+- **If it sticks in transmit** with a Digirig, set Force Control Lines to **Low** for both RTS and DTR when using CAT PTT.
+- Don't run it at its full 20 W. JS8 transmits continuously for each frame, which heats the finals.
+
+#### Both rigs
+
+- Lower the computer's output level until the rig's ALC barely moves.
+- The rig and the mesh radio both appear as serial ports. Always set the mesh radio's `port` in `config.toml`, or Hamtastic may open the rig's port by mistake.
+- The two ends can run different power. If one end hears well but isn't heard, raise its power or improve its antenna before changing anything in Hamtastic.
+
+### Test JS8Call by itself
+
+From gateway A, send `<B's callsign> MSG TEST`. Gateway B should reply with an ACK by itself. If it doesn't, fix that before going on.
+
+## 5. Install Hamtastic
+
+### Windows
+
+Install [Python](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads), then in PowerShell:
+
+```
+git clone https://github.com/TheWatchMker/Hamtastic
+cd Hamtastic
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy config.example.toml config.toml
+```
+
+### Linux or Raspberry Pi
+
+```
+sudo apt install git python3-venv
+git clone https://github.com/TheWatchMker/Hamtastic
+cd Hamtastic
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp config.example.toml config.toml
+sudo usermod -aG dialout $USER
+```
+
+The last line lets you use USB radios. Log out and back in for it to take effect.
+
+## 6. Write config.toml
+
+First find the mesh radio's port. Unplug it, run this, plug it in, and run it again. The new entry is your radio.
+
+```
+.venv\Scripts\python -m serial.tools.list_ports        (Windows)
+ls /dev/serial/by-id/                                  (Linux)
+```
+
+On Windows it looks like `COM5`. On Linux, use the full `/dev/serial/by-id/...` path, because `/dev/ttyUSB0` can change between restarts.
+
+Edit `config.toml` so the radio sections look like one of these:
+
+**MeshCore only**
+
+```toml
+[meshtastic]
+enabled = false
+
+[meshcore]
+enabled = true
+port = "COM5"
+```
+
+**Meshtastic only**
+
+```toml
+[meshtastic]
+enabled = true
+port = "COM5"
+
+[meshcore]
+enabled = false
+```
+
+**Both**
+
+```toml
+[meshtastic]
+enabled = true
+port = "COM5"
+
+[meshcore]
+enabled = true
+port = "COM6"
+```
+
+Each section can appear only once in the file, so change the ones already there.
+
+**To use the dashboard from your phone**, also change:
+
+```toml
+[web]
+host = "0.0.0.0"
+port = 8073
+password = "choose-a-password"
+```
+
+The connection isn't encrypted, so use this only on your own network and never open the port to the internet.
+
+## 7. Start it and choose your settings
+
+Start JS8Call first, then Hamtastic:
+
+```
+.venv\Scripts\python -m hamtastic        (Windows)
+.venv/bin/python -m hamtastic            (Linux)
+```
+
+Open <http://localhost:8073>. From a phone, use `http://<computer's address>:8073`; any user name works with your password.
+
+The top of the page should show your callsign, with your mesh and JS8Call **connected**. If not, see [Troubleshooting](#12-troubleshooting).
+
+Open **Settings** and set:
+
+| Setting | What to enter |
+| --- | --- |
+| Your callsign | Leave blank to use JS8Call's |
+| Default HF destination | **The other gateway's callsign** |
+| Groups to relay | Any JS8Call groups you also want, such as `@MYGROUP`. Can be blank. |
+| MeshCore channel, Meshtastic channel | Your private channel |
+| JS8Call prefix | `HF`, unless you want something else |
+| Automatic resends, Wait for confirmation | 2 and 10 minutes are good starting points |
+| Relayed HF messages per hour | The most Hamtastic sends for mesh users in an hour |
+
+Save. **Transmit on HF** stays off until the test.
+
+> Check the channel. Only that channel can use HF, so if it's a public one, any stranger in range can transmit under your callsign.
+
+## 8. First test
+
+Use a dummy load or low power, with an operator at each end.
+
+1. At both gateways, turn on **Transmit on HF**.
+2. From a personal node at end A, send on the private channel:
+
+   ```
+   HF: test
+   ```
+
+3. Dashboard A shows the text arriving, then **Sending now**, then **Sent, awaiting confirmation**.
+4. Gateway B decodes it and puts it on its mesh. Nodes there show `<A's callsign>: TEST -<sender>`.
+5. Gateway B's JS8Call sends an ACK, and dashboard A changes to **Confirmed**.
+6. Do the same from end B.
+
+Allow a few minutes. JS8 sends in 15-second pieces at normal speed, so even a short text takes several.
+
+## 9. Everyday use
+
+### What people send from their nodes
+
+| Text on the private channel | Where it goes |
+| --- | --- |
+| `HF: dinner at 6` | The default destination |
+| `HF K1ABC: dinner at 6` | A specific station |
+| `HF @MYGROUP: net tonight` | A JS8Call group |
+| `dinner at 6` | Stays on the local mesh |
+
+Things to tell them:
+
+- Keep it short. Every few words adds 15 seconds of transmitting.
+- It arrives in capitals, without emoji.
+- Send it on the private channel. Direct messages to the gateway aren't relayed.
+- There is no reply on their node to say it was delivered. The gateway's dashboard shows that.
+
+### What the statuses mean
+
+| Status | Meaning |
+| --- | --- |
+| Waiting to send | Queued. The reason is shown next to it. |
+| Sending now | On the air |
+| Sent, awaiting confirmation | Transmitted, no reply yet |
+| Confirmed | The other gateway has it, or for Meshtastic, at least one node heard it. It doesn't mean a person read it. |
+| Sent, can't be confirmed | Groups, FLdigi and MeshCore have no confirmation |
+| Not confirmed | Resends ran out, it waited over two hours, or it was cancelled |
+| Not relayed | Heard but not passed on. The reason is shown. |
+
+Press **Replay** to send a message again. Set **Show** to **Not confirmed** to find the ones that need it.
+
+### The two switches
+
+- **Transmit on HF:** turn it off whenever no operator is present. Messages wait up to two hours.
+- **Relay all HF traffic:** passes every text JS8Call hears to your mesh, not just yours. It can be a lot, and it uses the shared airtime on your local mesh.
+
+### Updating
+
+Stop Hamtastic, then:
+
+```
+git pull
+.venv\Scripts\python -m pip install -r requirements.txt        (Windows)
+.venv/bin/pip install -r requirements.txt                      (Linux)
+```
+
+Your messages and settings are in `hamtastic.db`, and updating leaves it alone. Copy that file to back them up.
+
+## 10. Start automatically
+
+Hamtastic remembers the **Transmit on HF** switch. If you start it automatically with that switch on, it can transmit as soon as the computer boots.
+
+**Linux:** follow [Run at boot](../README.md#run-at-boot-linux) in the README.
+
+**Windows:** save this as `hamtastic.bat`, changing the folder to match yours. Press Win+R, enter `shell:startup`, and put the file there.
+
+```
+cd /d C:\Users\you\Hamtastic
+.venv\Scripts\python -m hamtastic
+```
+
+JS8Call has to be running too. Hamtastic connects whenever it appears.
+
+## 11. FLdigi (optional)
+
+FLdigi lets you use other modes, such as PSK31 or Olivia. It has no confirmation, so use JS8Call for the main link.
+
+1. In `config.toml`, set `enabled = true` under `[fldigi]`.
+2. In FLdigi, choose the mode and frequency, and set the squelch so noise doesn't print as text.
+3. From a node, send `FL: hello`.
+
+Incoming lines reach the mesh only if they contain your callsign or one of your groups. Hamtastic never sends through JS8Call and FLdigi at the same moment, but it doesn't change the rig's frequency between them.
+
+## 12. Troubleshooting
+
+| Problem | Try this |
+| --- | --- |
+| **JS8Call disconnected** | Is it running? Are both TCP settings on, and is the port 2442? |
+| **MeshCore disconnected** | Is it the USB companion firmware? Is the port right? Close the web client, and unplug and replug the radio. |
+| **Meshtastic disconnected** | Check the port. Close any app or web client using it over USB. |
+| **Permission denied** on Linux | Run the `usermod` line from step 5, then log out and back in. |
+| **The rig keys up with no power** | Check its data mode: USB-D on the IC-705, U-D on the G90. Then check the audio device and level. |
+| **The rig keys when Hamtastic starts** | It is opening the CAT cable's port. Set the mesh radio's `port` in `config.toml`. |
+| **Nothing shows when someone texts** | They're on a different channel, out of range, or using different radio settings from the gateway. |
+| **Not relayed: No HF prefix** | The text has to start with `HF:`, including the colon. |
+| **Not relayed: Not on the relay channel** | They sent it on another channel or as a direct message, or the wrong channel is chosen in Settings. |
+| **Not relayed: No destination** | Set **Default HF destination**. |
+| **Waiting to send: HF transmit is off** | Turn on the switch. |
+| **Waiting to send: Hourly limit reached** | Wait, or raise the limit in Settings. |
+| **JS8Call did not transmit** | Turn on TX and clear the outgoing message box. |
+| **Sent but never confirmed** | Can the other end decode you? Check frequency, both clocks, and that its AUTO is on. Repeat [Test JS8Call by itself](#test-js8call-by-itself). |
+| **HF text heard but not on the mesh** | It has to be addressed to your callsign or a group in Settings. |
+| **Dashboard won't open from a phone** | Set `host` and `password` in step 6, and allow Python through the computer's firewall. |
+
+If you're stuck, open an [issue](https://github.com/TheWatchMker/Hamtastic/issues) with the message's status from the dashboard and what the terminal printed. The terminal output can include callsigns, so check it before posting.
