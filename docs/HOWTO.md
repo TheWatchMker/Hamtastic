@@ -95,9 +95,24 @@ In its settings:
 Then, in the main window:
 
 1. Turn on **TX** and **AUTO**.
-2. Tune both gateways to the same dial frequency.
+2. Tune both gateways to the same dial frequency, and choose the same [speed](#choose-a-speed) at both.
 3. Set the computer's clock to update automatically. JS8 only decodes when both clocks agree to within a couple of seconds.
 4. Keep the outgoing message box empty. JS8Call holds Hamtastic's messages while something is typed there.
+
+### Choose a speed
+
+JS8Call's **Mode** menu sets how fast it sends. Hamtastic works with any of these, with nothing to change.
+
+| Mode menu | Each piece takes | Sensitivity compared with Normal |
+| --- | --- | --- |
+| JS8 Slow | 30 seconds | 3 dB better |
+| JS8 Normal | 15 seconds | |
+| JS8 Fast | 10 seconds | 2 dB worse |
+| JS8 40 (once called Turbo) | 6 seconds | 6 dB worse |
+
+Do the first test on **Normal**, then switch both ends to **Fast**. If messages stop being confirmed, go back to Normal.
+
+JS8Call already compresses text using a built-in list of common words, so plain words are the shortest thing to send. Abbreviations such as `WTR` for `WATER` can take longer, because they aren't on the list.
 
 ### Rig settings
 
@@ -290,7 +305,7 @@ Use a dummy load or low power, with an operator at each end.
 5. Gateway B's JS8Call sends an ACK, and dashboard A changes to **Confirmed**.
 6. Do the same from end B.
 
-Allow a few minutes. JS8 sends in 15-second pieces at normal speed, so even a short text takes several.
+Allow a few minutes. JS8 sends in 15-second pieces on Normal, so even a short text takes several.
 
 ## 9. Everyday use
 
@@ -305,7 +320,7 @@ Allow a few minutes. JS8 sends in 15-second pieces at normal speed, so even a sh
 
 Things to tell them:
 
-- Keep it short. Every few words adds 15 seconds of transmitting.
+- Keep it short. Every few words adds another piece: 15 seconds on Normal, 10 on Fast. Use real words, not abbreviations.
 - It arrives in capitals, without emoji.
 - Send it on the private channel. Direct messages to the gateway aren't relayed.
 - There is no reply on their node to say it was delivered. The gateway's dashboard shows that.
