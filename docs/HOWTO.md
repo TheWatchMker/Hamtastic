@@ -219,7 +219,7 @@ The radio changes band by itself. You change the links, then tell Hamtastic. Do 
 2. Turn the radio off, then change the links on both sides of the dipole.
 3. Turn the radio on, open the dashboard on your phone, and press **Antenna is set for 80 m** (or 40 m).
 
-Until you press it, messages wait in the queue and JS8Call's autoreply is off. The other gateway gets no confirmations from you in that time, so its messages may show as unconfirmed. Messages still waiting after a day are dropped.
+Until you press it, messages wait in the queue and JS8Call's autoreply is off. The other gateway gets no confirmations from you in that time, so its messages may show as unconfirmed. After two hours a waiting message is marked **Not confirmed**, and you can replay it from the dashboard.
 
 - **It can't check the antenna.** It only knows what you told it.
 - **It isn't a safety switch.** If something else in JS8Call keys the radio during the wait, such as a heartbeat or someone pressing Send, Hamtastic stops it, but the radio can key for a moment first. With the one-cable (tr)uSDX, it doesn't key at all. Always turn the radio off before you touch the antenna.
