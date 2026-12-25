@@ -40,4 +40,4 @@ def test_every_rig_in_the_installer_is_known():
     import re
     from pathlib import Path
     script = (Path(__file__).parent.parent / "install.sh").read_text()
-    assert set(re.search(r'<<<"(ic705[^"]*)"', script)[1].split()) == set(js8setup.RIGS)
+    assert set(re.search(r'<<<"(ic705[^"]*)"', script)[1].split()) | {"trusdx-usb"} == set(js8setup.RIGS)

@@ -4,6 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/TheWatchMker/Hamtastic/main/install.sh | bash
 #
 # Run it again to update. Your settings and messages are kept.
+# To answer the questions again: bash ~/Hamtastic/install.sh --setup
 # To remove it: bash ~/Hamtastic/install.sh --uninstall
 set -euo pipefail
 
@@ -101,9 +102,20 @@ install_js8call() {
     cat >"$JS8_DIR/start.sh" <<'EOF'
 #!/bin/bash
 # Starts JS8Call, and starts it again if it crashes. Closing it normally ends this too.
+here=$(cd "$(dirname "$0")" && pwd)
 sleep "${1:-0}"
+cd "$HOME/Hamtastic" || exit
+if grep -q '^\[trusdx\]' config.toml 2>/dev/null; then
+    # One-cable (tr)uSDX: this carries its CAT and audio. It has to be ready before JS8Call.
+    link=/run/user/$(id -u)/hamtastic-trusdx
+    rm -f "$link"; mkdir -p "$HOME/.cache"
+    while true; do .venv/bin/python -m hamtastic.trusdx; sleep 5; done >"$HOME/.cache/hamtastic-trusdx.log" 2>&1 &
+    helper=$!
+    trap 'kill $helper; pkill -TERM -f "[h]amtastic.trusdx"' EXIT
+    for _ in {1..20}; do [[ -e $link ]] && break; sleep 1; done
+fi
 export QT_QPA_PLATFORM=xcb
-until "$(dirname "$0")/AppRun"; do sleep 10; done
+until "$here/AppRun"; do sleep 10; done
 EOF
     chmod +x "$JS8_DIR/start.sh"
     local folder
@@ -120,8 +132,8 @@ EOF
     done
 }
 
-configure() { # first install only
-    local callsign grid other mesh mesh_port rig rig_port password python=$DIR/.venv/bin/python
+configure() { # first install, or --setup
+    local callsign grid other mesh mesh_port rig=other rig_port reply password python=$DIR/.venv/bin/python
 
     say "A few questions"
     while true; do
@@ -131,9 +143,9 @@ configure() { # first install only
         note "That doesn't look like a callsign."
     done
     while true; do
-        ask grid "Your grid square, such as FM29 (Enter to skip)"
+        ask grid "Your grid square, such as FM29"   # JS8Call won't start up fully without one
         grid=${grid^^}
-        [[ -z $grid || $grid =~ ^[A-R]{2}[0-9]{2}([A-X]{2})?$ ]] && break
+        [[ $grid =~ ^[A-R]{2}[0-9]{2}([A-X]{2})?$ ]] && break
         note "A grid square is two letters and two numbers, like FM29."
     done
     while true; do
@@ -170,6 +182,18 @@ configure() { # first install only
         if [[ $rig != other && -z $rig_port ]]; then
             choose_port rig_port "the HF rig's CAT cable" "$mesh_port"
         fi
+        if [[ $rig == trusdx && -n $rig_port ]]; then
+            say "How does the (tr)uSDX's sound reach this Pi?"
+            note "1) Over the same USB cable (needs radio firmware 2.00t or later)"
+            note "2) Through a USB sound card"
+            while true; do
+                ask reply "Number" 1
+                [[ $reply == [12] ]] && break
+            done
+            if [[ $reply == 1 ]]; then
+                rig=trusdx-usb
+            fi
+        fi
         pkill -f "$JS8_DIR/" 2>/dev/null && sleep 2 || true
         if [[ $("$python" -m hamtastic.js8setup "$JS8_INI" "$callsign" "$grid" --rig "$rig" --port "$rig_port" --audio) == NO_AUDIO ]]; then
             AUDIO_NOTE=1
@@ -192,6 +216,7 @@ port = "$([[ $mesh == 1 ]] && echo "$mesh_port" || true)"
 host = "0.0.0.0"
 port = 8073
 password = "$password"
+$([[ $rig == trusdx-usb ]] && printf '\n[trusdx]\nport = "%s"' "$rig_port" || true)
 EOF
     )
     [[ -n $mesh_port ]] || MESH_NOTE=1
@@ -253,6 +278,9 @@ main() {
 
     ((WITH_JS8CALL)) && install_js8call
     local fresh=0
+    if [[ ${1:-} == --setup && -e config.toml ]]; then
+        mv config.toml config.toml.old
+    fi
     if [[ ! -e config.toml ]]; then
         fresh=1
         configure

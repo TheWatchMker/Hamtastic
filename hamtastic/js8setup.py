@@ -1,12 +1,14 @@
 """Fill in JS8Call's settings for a gateway. Used by install.sh.
 
-python -m hamtastic.js8setup FILE CALLSIGN GRID [--rig ic705|g90|trusdx|usdx|other] [--port DEVICE] [--audio]
+python -m hamtastic.js8setup FILE CALLSIGN GRID [--rig ic705|g90|trusdx|trusdx-usb|usdx|other] [--port DEVICE] [--audio]
 """
 import argparse
 import os
 import shutil
 import subprocess
 from pathlib import Path
+
+from . import trusdx
 
 SECTION = "[Configuration]"
 
@@ -32,6 +34,11 @@ RIGS = {
     "trusdx": {"Rig": "DL2MAN (tr)uSDX", "CATSerialRate": "115200", "PTTMethod": "PTT_method_CAT",
                "DataMode": "data_mode_none", "CATForceDTR": "true", "DTR": "true",
                "CATForceRTS": "true", "RTS": "false"},
+    # hamtastic.trusdx stands in for the radio. Its port has no DTR or RTS lines.
+    "trusdx-usb": {"Rig": "DL2MAN (tr)uSDX", "CATSerialRate": "115200", "PTTMethod": "PTT_method_CAT",
+                   "DataMode": "data_mode_none", "CATForceDTR": "false", "CATForceRTS": "false",
+                   "SoundInName": trusdx.RX_NAME, "SoundInId": f"@ByteArray({trusdx.RX_DEVICE})",
+                   "SoundOutName": trusdx.TX_NAME, "SoundOutId": f"@ByteArray({trusdx.TX_DEVICE})"},
     "usdx": {"Rig": "Kenwood TS-480", "CATSerialRate": "38400", "PTTMethod": "PTT_method_CAT",
              "DataMode": "data_mode_none"},
     "other": {},
@@ -88,10 +95,14 @@ def main():
     args = parser.parse_args()
 
     values = {**NEEDED, **RIGS[args.rig]}
+    if args.rig != "other":   # clear what a different rig may have needed
+        values = {"CATForceDTR": "false", "CATForceRTS": "false", **values}
     if args.callsign:
         values["MyCall"] = args.callsign
     if args.grid:
         values["MyGrid"] = args.grid
+    if args.rig == "trusdx-usb":
+        args.port, args.audio = str(trusdx.PTY_LINK), False
     if args.port:
         values["CATSerialPort"] = args.port
     sound = usb_audio() if args.audio else {}

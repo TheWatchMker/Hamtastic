@@ -38,6 +38,7 @@ It asks for your callsign, grid square, the other gateway's callsign, your mesh 
 
 - **It can transmit after a power cut.** JS8Call starts with TX and autoreply on, so it can answer other stations by itself. Hamtastic's **Transmit on HF** switch doesn't stop that, and the switch also stays as you left it. When no operator is present, turn off **AUTO** and **TX** in JS8Call, or turn off the rig.
 - **Update:** run the same line again. Your settings and messages are kept.
+- **Change the radio or answer the questions again:** `bash ~/Hamtastic/install.sh --setup`. It makes a new dashboard password.
 - **Change a port:** edit `~/Hamtastic/config.toml`, then run `sudo systemctl restart hamtastic`.
 - **See what it's doing:** `journalctl -u hamtastic -f`
 - **Remove it:** `bash ~/Hamtastic/install.sh --uninstall`
@@ -203,7 +204,12 @@ It has no sound card or USB audio, so it needs an interface such as a DE-19 or D
 
 There are several versions, so check which one you have. The **(tr)uSDX** is DL2MAN's design, with a micro-USB port. Others are sold as uSDX or uSDX+.
 
-All of them need a **USB sound card** and audio cables, as well as the USB or CAT cable. Newer (tr)uSDX firmware can send audio over USB, but that needs an extra driver, and Hamtastic doesn't set it up.
+The **(tr)uSDX** can work two ways:
+
+- **One micro-USB cable** for everything, on Linux or a Raspberry Pi. It needs radio firmware 2.00t or later. In the Pi installer, choose (tr)uSDX, then "Over the same USB cable". It sets up everything in JS8Call, so skip the table below.
+- **A USB sound card** and audio cables, as well as the micro-USB cable.
+
+Every other **uSDX** needs the sound card.
 
 | In JS8Call | (tr)uSDX | uSDX, uSDX+ |
 | --- | --- | --- |
@@ -215,6 +221,17 @@ All of them need a **USB sound card** and audio cables, as well as the USB or CA
 | Sound input and output | The USB sound card | The USB sound card |
 
 On the radio, choose **USB** mode.
+
+**With one cable:**
+
+- The audio is 8-bit, so weak signals won't decode as well as with a good sound card.
+- The radio's own speaker is silent while it's running.
+- In JS8Call, the sound input is `truSDX_receive` and the output is `truSDX_transmit`. The serial port is `/run/user/1000/hamtastic-trusdx`, not the radio's own port.
+- If you turn the radio's tuning knob, JS8Call can take 15 seconds to notice.
+- It stops any transmission that runs over 60 seconds.
+- If JS8Call shows no signals, look in `~/.cache/hamtastic-trusdx.log`. "No audio from the radio" usually means older firmware.
+
+**All versions:**
 
 - **If a uSDX or uSDX+ tunes but won't transmit,** its CAT connection may not support keying. Use RTS with an interface that keys the radio, such as a Digirig with a uSDX cable, or turn on VOX in the radio's menu and choose VOX in JS8Call.
 - **If CAT fails,** try 2 stop bits, or choose **Hamgeek uSDX** as the rig.

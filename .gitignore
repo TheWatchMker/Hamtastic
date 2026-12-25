@@ -3,4 +3,5 @@ __pycache__/
 .venv/
 .pytest_cache/
 config.toml
+config.toml.old
 hamtastic.db*
