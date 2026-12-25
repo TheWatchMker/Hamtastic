@@ -24,6 +24,17 @@ def is_station(dest):
     return bool(CALLSIGN.fullmatch(dest))
 
 
+def wanted_khz(settings, now):
+    """The dial frequency to be on, or None to leave JS8Call alone. `now` is in seconds."""
+    mode = settings["band_mode"]
+    if mode == "auto":
+        clock = time.strftime("%H:%M", time.gmtime(now))
+        start, end = settings["day_start"], settings["day_end"]
+        day = start <= clock < end if start <= end else clock >= start or clock < end
+        mode = "day" if day else "night"
+    return settings.get(f"{mode}_khz")
+
+
 def for_hf(text):
     """HF modes carry plain capitals: drop emoji and collapse whitespace."""
     return " ".join(text.encode("ascii", "ignore").decode().upper().split())
@@ -34,6 +45,7 @@ class Bridge:
         self.store = store
         self.mesh = self.meshcore = self.js8call = self.fldigi = None
         self._hf_sent = deque()
+        self._tuned = None
 
     def start(self):
         for link in (self.mesh, self.meshcore, self.js8call, self.fldigi):
@@ -192,7 +204,22 @@ class Bridge:
                 return "Hourly limit reached"
         return ""
 
+    def _follow_band(self):
+        """Change band when it's due. Tunes once, so the operator can still move it."""
+        js8call = self.js8call
+        if not js8call or not js8call.connected:
+            self._tuned = None
+            return
+        khz = wanted_khz(self.store.settings(), time.time())
+        if khz is None:
+            self._tuned = None
+        elif khz != self._tuned and not js8call.transmitting:
+            js8call.set_frequency(khz * 1000)
+            self._tuned = khz
+            log.info("Changed to %s kHz", khz)
+
     def _hf_worker(self):
+        self._follow_band()   # in this thread, so it can't happen mid-message
         # One worker for both programs, because they share one transmitter.
         for message in self.store.next_queued(["js8call", "fldigi"]):
             settings = self.store.settings()

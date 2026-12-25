@@ -9,7 +9,7 @@ from xmlrpc.server import SimpleXMLRPCServer
 
 import pytest
 
-from hamtastic.bridge import Bridge
+from hamtastic.bridge import Bridge, wanted_khz
 from hamtastic.links import FldigiLink, JS8CallLink, LinkDown, MeshCoreLink, MeshLink, split_text
 from hamtastic.store import Store
 from hamtastic.web import create_app
@@ -34,6 +34,10 @@ class FakeHF:
 
     def __init__(self):
         self.sent, self.start, self.error = [], lambda: None, None
+        self.dial, self.tuned = 0, []
+
+    def set_frequency(self, hz):
+        self.tuned.append(hz)
 
     def send(self, text):
         if self.error:
@@ -100,6 +104,27 @@ def test_hourly_limit_applies_to_relayed_messages_only(bridge):
     bridge.queue("js8call", "", "from the dashboard")
     bridge._hf_worker()
     assert bridge.js8call.sent[-1] == "@CLUB FROM THE DASHBOARD"
+
+
+def test_day_and_night_bands():
+    settings = {"band_mode": "auto", "day_khz": 7078, "night_khz": 3578, "day_start": "14:00", "day_end": "21:00"}
+    at = lambda hour, **changes: wanted_khz({**settings, **changes}, hour * 3600)  # noqa: E731
+    assert [at(h) for h in (0, 13.99, 14, 20.99, 21)] == [3578, 3578, 7078, 7078, 3578]
+    assert [at(h, day_end="01:00") for h in (0, 2, 23)] == [7078, 3578, 7078]
+    assert at(0, band_mode="day") == 7078 and at(0, band_mode="manual") is None
+
+
+def test_band_is_tuned_once_and_not_while_transmitting(bridge):
+    bridge.js8call.transmitting = True
+    bridge.store.save_settings({"band_mode": "night"})
+    bridge._hf_worker()
+    assert bridge.js8call.tuned == []
+    bridge.js8call.transmitting = False
+    for _ in range(3):
+        bridge._hf_worker()
+    bridge.store.save_settings({"band_mode": "day"})
+    bridge._hf_worker()
+    assert bridge.js8call.tuned == [3578000, 7078000]
 
 
 # -- confirmation and replay ------------------------------------------------
@@ -384,7 +409,8 @@ def test_api(bridge):
     assert client.post(f"/api/messages/{message['id']}/cancel", json={}).status_code == 200
     assert client.post(f"/api/messages/{message['id']}/replay", json={}).status_code == 200
     assert client.post("/api/settings", json={"groups": "club, @net"}).json["groups"] == ["@CLUB", "@NET"]
-    for bad in ({"callsign": "nope"}, {"fldigi_prefix": "HF"}, {"retries": 99}, {"x": 1}, {"hf_enabled": "yes"}):
+    for bad in ({"callsign": "nope"}, {"fldigi_prefix": "HF"}, {"retries": 99}, {"x": 1}, {"hf_enabled": "yes"},
+                {"band_mode": "noon"}, {"day_start": "25:00"}, {"day_khz": 5}):
         assert client.post("/api/settings", json=bad).status_code == 400
 
 

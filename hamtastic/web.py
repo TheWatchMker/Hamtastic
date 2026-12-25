@@ -1,5 +1,6 @@
 """The dashboard and its JSON API."""
 import hmac
+import re
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, request
@@ -31,9 +32,18 @@ def clean_settings(changes, current):
             value = str(value).strip().upper()
             if not value.isalnum():
                 raise ValueError("A prefix must be letters or numbers")
-        elif key in ("mesh_channel", "meshcore_channel", "retries", "retry_minutes", "hf_per_hour"):
+        elif key == "band_mode":
+            if value not in ("manual", "day", "night", "auto"):
+                raise ValueError("Choose manual, day, night or auto")
+        elif key in ("day_start", "day_end"):
+            value = str(value).strip()
+            if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", value):
+                raise ValueError("Times look like 14:00, in UTC")
+        elif key in ("mesh_channel", "meshcore_channel", "retries", "retry_minutes", "hf_per_hour",
+                     "day_khz", "night_khz"):
             low, high = {"mesh_channel": (0, 7), "meshcore_channel": (0, 39), "retries": (0, 10),
-                         "retry_minutes": (1, 240), "hf_per_hour": (1, 120)}[key]
+                         "retry_minutes": (1, 240), "hf_per_hour": (1, 120),
+                         "day_khz": (1800, 29700), "night_khz": (1800, 29700)}[key]
             try:
                 value = int(value)
             except (TypeError, ValueError):
@@ -88,6 +98,7 @@ def create_app(bridge, password=""):
         return jsonify(
             links=links,
             callsign=bridge.callsign(),
+            dial=bridge.js8call.dial if bridge.js8call else 0,
             js8call_version=bridge.js8call.version if bridge.js8call else "",
             transmitting=any(x and x.transmitting for x in (bridge.js8call, bridge.fldigi)),
             channels={m: getattr(bridge, m).channels() if getattr(bridge, m) else [] for m in MESHES},

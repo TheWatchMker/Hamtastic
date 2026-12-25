@@ -251,6 +251,7 @@ class JS8CallLink:
         self.on_directed = on_directed  # on_directed(sender, to, command, text)
         self.callsign = ""
         self.version = ""
+        self.dial = 0  # Hz
         self.transmitting = False
         self._sock = None
         self._send_lock = threading.Lock()
@@ -290,6 +291,7 @@ class JS8CallLink:
         sock.settimeout(60)
         buffer, silent = b"", 0
         self._command("STATION.GET_CALLSIGN")
+        self._command("RIG.GET_FREQ")
         while True:
             try:
                 data = sock.recv(65536)
@@ -310,11 +312,14 @@ class JS8CallLink:
                     except Exception:
                         log.exception("Could not process a JS8Call message: %r", line[:300])
 
-    def _command(self, kind, value=""):
+    def set_frequency(self, hz):
+        self._command("RIG.SET_FREQ", params={"DIAL": hz})
+
+    def _command(self, kind, value="", params=None):
         sock = self._sock
         if sock is None:
             raise LinkDown("JS8Call is not connected")
-        data = json.dumps({"params": {}, "type": kind, "value": value}) + "\n"
+        data = json.dumps({"params": params or {}, "type": kind, "value": value}) + "\n"
         with self._send_lock:
             sock.sendall(data.encode("utf-8"))
 
@@ -322,6 +327,8 @@ class JS8CallLink:
         kind = message.get("type")
         params = message.get("params") or {}
         value = message.get("value") or ""
+        if kind in ("RIG.FREQ", "STATION.STATUS") and params.get("DIAL"):
+            self.dial = int(params["DIAL"])
         if kind == "STATION.CALLSIGN":
             self.callsign = value.strip().upper()
         elif kind == "STATION.VERSION":

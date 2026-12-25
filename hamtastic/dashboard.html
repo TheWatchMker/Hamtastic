@@ -60,7 +60,7 @@ details form { margin-top: 12px; }
 <body>
 <main>
   <header>
-    <h1>Hamtastic</h1><span id="call"></span><span id="onair" hidden>ON AIR</span>
+    <h1>Hamtastic</h1><span id="call"></span><span id="dial"></span><span id="onair" hidden>ON AIR</span>
     <div id="links"></div>
   </header>
   <p id="notice" role="status"></p>
@@ -70,6 +70,9 @@ details form { margin-top: 12px; }
       <small>Messages wait in the queue while this is off.</small></label>
     <label class="switch"><input type="checkbox" id="all_traffic"><b>Relay all HF traffic</b>
       <small>Off: only messages to your callsign and groups reach the mesh.</small></label>
+    <label class="field">HF band
+      <select id="band_mode"><option value="manual">Set in JS8Call</option><option value="auto">Day and night, automatic</option>
+        <option value="day">Day band</option><option value="night">Night band</option></select></label>
   </section>
 
   <form class="panel" id="send">
@@ -108,6 +111,13 @@ details form { margin-top: 12px; }
         <label class="field">MeshCore channel<select name="meshcore_channel"></select></label>
       </div>
       <small>Anyone on the chosen mesh channels can transmit on HF, so use private ones.</small>
+      <div class="row">
+        <label class="field">Day frequency (kHz)<input name="day_khz" type="number" min="1800" max="29700"></label>
+        <label class="field">Night frequency (kHz)<input name="night_khz" type="number" min="1800" max="29700"></label>
+        <label class="field">Day starts (UTC)<input name="day_start" placeholder="14:00"></label>
+        <label class="field">Day ends (UTC)<input name="day_end" placeholder="21:00"></label>
+      </div>
+      <small>Use the same frequencies and times at both gateways, and an antenna that works on both bands.</small>
       <div class="row">
         <label class="field">Automatic resends<input name="retries" type="number" min="0" max="10"></label>
         <label class="field">Wait for confirmation (min)<input name="retry_minutes" type="number" min="1" max="240"></label>
@@ -186,6 +196,8 @@ function draw() {
   $("#call").textContent = state.callsign || "No callsign yet";
   $("#onair").hidden = !state.transmitting;
   $("#links").replaceChildren(...Object.entries(state.links).map(([k, v]) => el("span", v, `${NAMES[k]} ${v}`)));
+  $("#dial").textContent = state.dial ? `${(state.dial / 1e6).toFixed(3)} MHz` : "";
+  if (document.activeElement !== $("#band_mode")) $("#band_mode").value = s.band_mode;
   $("#hf_enabled").checked = s.hf_enabled;
   $("#all_traffic").checked = s.all_traffic;
   const on = Object.keys(NAMES).filter((k) => state.links[k] !== "off").map((k) => [k, NAMES[k]]);
@@ -233,6 +245,7 @@ async function run(action) {
 
 for (const id of ["hf_enabled", "all_traffic"])
   $("#" + id).onchange = (e) => run(async () => { await api("/api/settings", { [id]: e.target.checked }); });
+$("#band_mode").onchange = (e) => { e.target.blur(); run(async () => { await api("/api/settings", { band_mode: e.target.value }); }); };
 $("#filter").onchange = drawMessages;
 $("#send").link.onchange = showTo;
 $("#send").onsubmit = (e) => {

@@ -16,6 +16,11 @@ DEFAULTS = {
     "meshcore_channel": 1,    # same for MeshCore, where 0 is the public channel
     "retries": 2,             # automatic resends when no confirmation arrives
     "retry_minutes": 10,      # how long to wait for a confirmation
+    "band_mode": "manual",    # manual (leave JS8Call alone), day, night or auto
+    "day_khz": 7078,
+    "night_khz": 3578,
+    "day_start": "14:00",     # UTC, so both gateways change together
+    "day_end": "21:00",
     "hf_per_hour": 12,        # limit on automatic HF transmissions
 }
 KEEP_MESSAGES = 5000

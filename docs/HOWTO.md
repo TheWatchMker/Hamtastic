@@ -44,6 +44,42 @@ It asks for your callsign, grid square, the other gateway's callsign, your mesh 
 - **Remove it:** `bash ~/Hamtastic/install.sh --uninstall`
 - If you already used JS8Call on this Pi, its old settings are saved as `~/.config/JS8Call.ini.before-hamtastic`.
 
+### Building it into a box
+
+For a Pi 5 and a RAK WisBlock node running from a built-in 5 V converter, with or without a (tr)uSDX inside.
+
+1. Flash Raspberry Pi OS (64-bit) desktop, and set Wi-Fi and SSH in Raspberry Pi Imager.
+2. In the Meshtastic app, set the RAK's region (US in the United States) and put your private channel in slot 1.
+3. **With a (tr)uSDX inside, connect the HF antenna or a dummy load now.** JS8Call starts with transmit on at every boot.
+4. Plug in the radios and run the installer. Choose:
+
+   | Question | Box with a (tr)uSDX | Box without one |
+   | --- | --- | --- |
+   | Mesh radio | Meshtastic | Meshtastic |
+   | HF rig | (tr)uSDX, then "Over the same USB cable" | The rig you'll plug in, or "Something else" |
+   | Remote desktop (VNC) | Yes, since there's no screen | Yes |
+   | Built-in 5 V converter | Yes, if it's rated 5 A or more | Yes, if it's rated 5 A or more |
+
+5. After the restart, check the power settings. This should end in `1`:
+
+   ```
+   vcgencmd get_config usb_max_current_enable
+   ```
+
+**To set the power by hand,** run `sudo rpi-eeprom-config --edit`, add these lines at the end, save, and restart:
+
+```
+[all]
+POWER_OFF_ON_HALT=1
+PSU_MAX_CURRENT=5000
+```
+
+`PSU_MAX_CURRENT=5000` tells the Pi its supply can give 5 A. Don't set it if yours can't.
+
+**Power button:** press once for the shutdown menu and again to confirm. One press turns it back on.
+
+**Before you close the box,** shut the Pi down and check that the RAK and the (tr)uSDX both go dark. A battery on the RAK keeps it running.
+
 ## Setting it up by hand
 
 1. [What you need](#1-what-you-need)
@@ -151,6 +187,29 @@ JS8Call's **Mode** menu sets how fast it sends. Hamtastic works with any of thes
 Do the first test on **Normal**, then switch both ends to **Fast**. If messages stop being confirmed, go back to Normal.
 
 JS8Call already compresses text using a built-in list of common words, so plain words are the shortest thing to send. Abbreviations such as `WTR` for `WATER` can take longer, because they aren't on the list.
+
+### NVIS: covering the local area
+
+NVIS sends the signal nearly straight up, so it comes back down over everything within roughly 300 miles, with no gap close in. It's how two gateways in the same region reach each other over hills and woods.
+
+It's mostly the **antenna**, not a JS8Call mode:
+
+- Use a horizontal wire dipole for 40 m or 80 m, only about 10 to 25 feet up. Use the same kind at both ends.
+- Don't use a vertical or a whip standing straight up. They send very little upward.
+
+**The band has to follow the sun.** A frequency that's too high goes through into space instead of coming back.
+
+| Time | Band | JS8 frequency |
+| --- | --- | --- |
+| Day | 40 m | 7.078 MHz |
+| Night, and often early morning | 80 m | 3.578 MHz |
+
+Hamtastic can do this for you. At **both** gateways, set **HF band** on the dashboard to **Day and night, automatic**. In Settings, give both the same frequencies and times. Times are in UTC, so both change together. The defaults, 14:00 to 21:00 UTC, suit winter in the eastern US; lengthen the day in summer.
+
+- **The antenna must be tuned for both bands**, such as a fan dipole. Hamtastic doesn't run an antenna tuner. Transmitting into an antenna that isn't resonant can damage a small radio like the (tr)uSDX.
+- The (tr)uSDX must be the version that covers 80 m.
+- With a one-band antenna, choose **Day band** or **Night band**, or leave it on **Set in JS8Call**.
+- It changes band once at each switch, and never while transmitting. You can still tune by hand in between.
 
 ### Rig settings
 

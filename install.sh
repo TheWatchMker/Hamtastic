@@ -154,8 +154,8 @@ configure() { # first install, or --setup
     done
 
     say "Which mesh radio is plugged into this Pi?"
-    note "1) MeshCore (USB companion firmware)"
-    note "2) Meshtastic"
+    note "1) Meshtastic"
+    note "2) MeshCore (USB companion firmware)"
     while true; do
         ask mesh "Number" 1
         [[ $mesh == [12] ]] && break
@@ -205,12 +205,12 @@ configure() { # first install, or --setup
 # Written by install.sh. See config.example.toml for everything you can set.
 
 [meshtastic]
-enabled = $([[ $mesh == 2 && -n $mesh_port ]] && echo true || echo false)
-port = "$([[ $mesh == 2 ]] && echo "$mesh_port" || true)"
-
-[meshcore]
 enabled = $([[ $mesh == 1 && -n $mesh_port ]] && echo true || echo false)
 port = "$([[ $mesh == 1 ]] && echo "$mesh_port" || true)"
+
+[meshcore]
+enabled = $([[ $mesh == 2 && -n $mesh_port ]] && echo true || echo false)
+port = "$([[ $mesh == 2 ]] && echo "$mesh_port" || true)"
 
 [web]
 host = "0.0.0.0"
@@ -233,6 +233,32 @@ for key, value in changes.items():
     except ValueError as e:
         print(f"  {e}. Set it on the dashboard instead.")
 EOF
+}
+
+box_power() { # Raspberry Pi 5 settings for running from a built-in 5 V converter
+    local model reply file
+    model=$(tr -d '\0' 2>/dev/null <"${HAMTASTIC_MODEL_FILE:-/proc/device-tree/model}" || true)
+    [[ $model == *"Raspberry Pi 5"* ]] && command -v rpi-eeprom-config >/dev/null || return 0
+    say "Is this Pi 5 in a box, fed by its own 5 V converter rated 5 A or more?"
+    note "Answer no if it uses a USB-C power supply."
+    ask reply "Built-in converter" "y/N"
+    [[ $reply == [Yy]* && $reply != "y/N" ]] || return 0
+    file=$(mktemp)
+    # The converter can't tell the Pi how much it supplies, so without PSU_MAX_CURRENT the
+    # Pi limits its USB ports. POWER_OFF_ON_HALT turns off the 3.3 V pin at shutdown.
+    # shellcheck disable=SC2024
+    if sudo rpi-eeprom-config >"$file" && grep -q '^\[all\]' "$file"; then
+        sed -i -e '/^POWER_OFF_ON_HALT=/d' -e '/^PSU_MAX_CURRENT=/d' "$file"
+        printf '[all]\nPOWER_OFF_ON_HALT=1\nPSU_MAX_CURRENT=5000\n' >>"$file"
+        if sudo rpi-eeprom-config --apply "$file" >/dev/null; then
+            note "Power settings saved. They take effect after a restart."
+        else
+            note "Couldn't save the power settings. The guide shows how to do it by hand."
+        fi
+    else
+        note "Couldn't read the power settings. The guide shows how to do it by hand."
+    fi
+    rm -f "$file"
 }
 
 main() {
@@ -315,6 +341,8 @@ EOF
         fi
     fi
 
+    ((fresh)) && box_power
+
     say "Done"
     note "Dashboard: http://$(hostname).local:8073"
     if ((fresh)); then
@@ -327,7 +355,8 @@ EOF
             else
                 note "- Check the rig's sound card in JS8Call: File > Settings > Audio."
             fi
-            note "- In JS8Call, set the frequency. Its autoreply is on, so it can answer other stations by itself."
+            note "- In JS8Call, set the frequency."
+            note "- JS8Call starts with transmit and autoreply on at every boot. Always have an antenna or dummy load connected."
         fi
         note "- Transmit on HF is off. Turn it on from the dashboard when you're ready to test."
         note "- Next: $REPO/blob/main/docs/HOWTO.md#8-first-test"
