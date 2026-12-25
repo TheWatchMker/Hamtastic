@@ -153,7 +153,7 @@ JS8Call already compresses text using a built-in list of common words, so plain 
 
 ### Rig settings
 
-Hamtastic never talks to the HF rig. JS8Call does, so get CAT, PTT and audio working there first, in its radio and audio settings. Two rigs we use:
+Hamtastic never talks to the HF rig. JS8Call does, so get CAT, PTT and audio working there first, in its radio and audio settings. These are the rigs we use:
 
 #### Icom IC-705
 
@@ -199,7 +199,28 @@ It has no sound card or USB audio, so it needs an interface such as a DE-19 or D
 - **If it sticks in transmit** with a Digirig, set Force Control Lines to **Low** for both RTS and DTR when using CAT PTT.
 - Don't run it at its full 20 W. JS8 transmits continuously for each frame, which heats the finals.
 
-#### Both rigs
+#### uSDX and (tr)uSDX
+
+There are several versions, so check which one you have. The **(tr)uSDX** is DL2MAN's design, with a micro-USB port. Others are sold as uSDX or uSDX+.
+
+All of them need a **USB sound card** and audio cables, as well as the USB or CAT cable. Newer (tr)uSDX firmware can send audio over USB, but that needs an extra driver, and Hamtastic doesn't set it up.
+
+| In JS8Call | (tr)uSDX | uSDX, uSDX+ |
+| --- | --- | --- |
+| Rig | DL2MAN (tr)uSDX | Kenwood TS-480 |
+| Baud rate | 115200, or 38400 on older firmware | 38400 |
+| Force Control Lines | DTR **High**, RTS **Low** | Leave alone |
+| Mode | None | None |
+| PTT method | CAT | CAT, but see below |
+| Sound input and output | The USB sound card | The USB sound card |
+
+On the radio, choose **USB** mode.
+
+- **If a uSDX or uSDX+ tunes but won't transmit,** its CAT connection may not support keying. Use RTS with an interface that keys the radio, such as a Digirig with a uSDX cable, or turn on VOX in the radio's menu and choose VOX in JS8Call.
+- **If CAT fails,** try 2 stop bits, or choose **Hamgeek uSDX** as the rig.
+- It puts out about 5 W, and it's a small radio to run hard. Feel the case during long messages and let it cool if it gets hot.
+
+#### All rigs
 
 - Lower the computer's output level until the rig's ALC barely moves.
 - The rig and the mesh radio both appear as serial ports. Always set the mesh radio's `port` in `config.toml`, or Hamtastic may open the rig's port by mistake.

@@ -1,6 +1,6 @@
 """Fill in JS8Call's settings for a gateway. Used by install.sh.
 
-python -m hamtastic.js8setup FILE CALLSIGN GRID [--rig ic705|g90|other] [--port DEVICE] [--audio]
+python -m hamtastic.js8setup FILE CALLSIGN GRID [--rig ic705|g90|trusdx|usdx|other] [--port DEVICE] [--audio]
 """
 import argparse
 import os
@@ -28,6 +28,12 @@ RIGS = {
     "g90": {"Rig": "Xiegu G90", "CATSerialRate": "19200", "PTTMethod": "PTT_method_CAT",
             "DataMode": "data_mode_none", "CATForceRTS": "true", "RTS": "false",
             "CATForceDTR": "true", "DTR": "false"},
+    # Opening the port can restart the radio unless DTR is held high.
+    "trusdx": {"Rig": "DL2MAN (tr)uSDX", "CATSerialRate": "115200", "PTTMethod": "PTT_method_CAT",
+               "DataMode": "data_mode_none", "CATForceDTR": "true", "DTR": "true",
+               "CATForceRTS": "true", "RTS": "false"},
+    "usdx": {"Rig": "Kenwood TS-480", "CATSerialRate": "38400", "PTTMethod": "PTT_method_CAT",
+             "DataMode": "data_mode_none"},
     "other": {},
 }
 

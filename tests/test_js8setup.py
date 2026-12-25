@@ -34,3 +34,10 @@ def test_usb_audio_only_when_clear(monkeypatch):
     assert found["SoundInName"] == '"IC705 Audio"' and found["SoundOutId"] == "@ByteArray(alsa_output.usb-IC705)"
     monkeypatch.setattr(js8setup.subprocess, "run", pactl(["IC705", "Headset"]))
     assert js8setup.usb_audio() == {}
+
+
+def test_every_rig_in_the_installer_is_known():
+    import re
+    from pathlib import Path
+    script = (Path(__file__).parent.parent / "install.sh").read_text()
+    assert set(re.search(r'<<<"(ic705[^"]*)"', script)[1].split()) == set(js8setup.RIGS)

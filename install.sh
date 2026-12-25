@@ -154,13 +154,15 @@ configure() { # first install only
         say "Which HF rig?"
         note "1) Icom IC-705"
         note "2) Xiegu G90"
-        note "3) Something else (set it up in JS8Call yourself)"
+        note "3) (tr)uSDX"
+        note "4) uSDX or uSDX+ (the other versions)"
+        note "5) Something else (set it up in JS8Call yourself)"
         while true; do
             ask rig "Number" 1
-            [[ $rig == [123] ]] && break
+            [[ $rig == [1-5] ]] && break
         done
         rig_port=
-        rig=$(cut -d' ' -f"$rig" <<<"ic705 g90 other")
+        rig=$(cut -d' ' -f"$rig" <<<"ic705 g90 trusdx usdx other")
         if [[ $rig == ic705 ]]; then
             # The IC-705 has two ports. The first one, if00, is for rig control.
             rig_port=$(serial_ports | grep -i 'icom.*705.*if00' | head -n1 || true)
