@@ -8,6 +8,43 @@ your nodes <-LoRa-> gateway A <-HF-> gateway B <-LoRa-> their nodes
 
 Do every step at **both** gateways unless it says otherwise.
 
+## Raspberry Pi: one line
+
+The installer does steps 4, 5, 6 and 10 for you, and most of step 7.
+
+**Before you run it**
+
+- Use a Raspberry Pi 5 if you can. JS8Call-improved recommends its ARM version for the Pi 5 or newer; a Pi 4 may work.
+- In Raspberry Pi Imager, choose **Raspberry Pi OS (64-bit)**, the desktop version based on Debian 13 (Trixie). Lite, 32-bit and older versions can't run this JS8Call.
+- Read [step 2](#2-read-this-before-transmitting) and set up the mesh radio in [step 3](#3-set-up-the-mesh-radio). Put your private channel in **slot 1**.
+- Plug in the mesh radio and the HF rig, and turn both on.
+
+**Run it** in a terminal on the Pi, or over SSH:
+
+```
+curl -fsSL https://raw.githubusercontent.com/TheWatchMker/Hamtastic/main/install.sh | bash
+```
+
+It asks for your callsign, grid square, the other gateway's callsign, your mesh radio and your HF rig. At the end it shows the dashboard's address and password. Let it restart the Pi.
+
+**After the restart**
+
+1. JS8Call opens on the Pi's screen by itself. In **File > Settings > Audio**, check that the rig's sound card is chosen for both input and output.
+2. Set the rig's own options from [Rig settings](#rig-settings), then set the frequency in JS8Call.
+3. Open the dashboard. Your mesh and JS8Call should both say **connected**.
+4. [Test JS8Call by itself](#test-js8call-by-itself), then do the [first test](#8-first-test).
+
+**Good to know**
+
+- **It can transmit after a power cut.** JS8Call starts with TX and autoreply on, so it can answer other stations by itself. Hamtastic's **Transmit on HF** switch doesn't stop that, and the switch also stays as you left it. When no operator is present, turn off **AUTO** and **TX** in JS8Call, or turn off the rig.
+- **Update:** run the same line again. Your settings and messages are kept.
+- **Change a port:** edit `~/Hamtastic/config.toml`, then run `sudo systemctl restart hamtastic`.
+- **See what it's doing:** `journalctl -u hamtastic -f`
+- **Remove it:** `bash ~/Hamtastic/install.sh --uninstall`
+- If you already used JS8Call on this Pi, its old settings are saved as `~/.config/JS8Call.ini.before-hamtastic`.
+
+## Setting it up by hand
+
 1. [What you need](#1-what-you-need)
 2. [Read this before transmitting](#2-read-this-before-transmitting)
 3. [Set up the mesh radio](#3-set-up-the-mesh-radio): MeshCore, Meshtastic, or both
@@ -360,7 +397,9 @@ Your messages and settings are in `hamtastic.db`, and updating leaves it alone. 
 
 Hamtastic remembers the **Transmit on HF** switch. If you start it automatically with that switch on, it can transmit as soon as the computer boots.
 
-**Linux:** follow [Run at boot](../README.md#run-at-boot-linux) in the README.
+**Raspberry Pi:** the one-line installer already does this.
+
+**Other Linux:** follow [Run at boot](../README.md#run-at-boot-linux) in the README.
 
 **Windows:** save this as `hamtastic.bat`, changing the folder to match yours. Press Win+R, enter `shell:startup`, and put the file there.
 

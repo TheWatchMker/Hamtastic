@@ -10,7 +10,17 @@ your nodes <-LoRa-> gateway <-HF-> gateway <-LoRa-> their nodes
 
 **New here? Follow the [step-by-step setup guide](docs/HOWTO.md).** It covers the mesh radios, JS8Call, a first test and troubleshooting.
 
-## Install
+## Install on a Raspberry Pi
+
+On the 64-bit **desktop** version of Raspberry Pi OS (Trixie), open a terminal and run:
+
+```
+curl -fsSL https://raw.githubusercontent.com/TheWatchMker/Hamtastic/main/install.sh | bash
+```
+
+It installs Hamtastic and JS8Call-improved, asks a few questions, and sets both to start with the Pi. Run it again to update. Details are in the [setup guide](docs/HOWTO.md#raspberry-pi-one-line).
+
+## Install by hand
 
 You need Python 3.11 or newer, a Meshtastic or MeshCore radio on USB, and JS8Call-improved, FLdigi, or both.
 
