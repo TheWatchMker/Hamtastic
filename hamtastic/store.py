@@ -17,6 +17,8 @@ DEFAULTS = {
     "retries": 2,             # automatic resends when no confirmation arrives
     "retry_minutes": 10,      # how long to wait for a confirmation
     "band_mode": "manual",    # manual (leave JS8Call alone), day, night or auto
+    "antenna_by_hand": True,  # hold HF after a band change until someone confirms
+    "antenna_band": "",       # the band the antenna was last confirmed for
     "day_khz": 7078,
     "night_khz": 3578,
     "day_start": "14:00",     # UTC, so both gateways change together

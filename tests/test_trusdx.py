@@ -79,3 +79,14 @@ def test_frequency_set_while_radio_starts_is_sent_later(monkeypatch):
     assert r.command("FA00014078000") == ""
     r.open()
     assert port.sent == b";RX;MD2;FA00014078000;UA2;"
+
+
+def test_refuses_to_transmit_while_antenna_is_wrong(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = radio()
+    trusdx.HOLD_FILE.touch()
+    r.command("TX")
+    assert not r.transmitting and r._serial.sent == b""
+    trusdx.HOLD_FILE.unlink()
+    r.command("TX")
+    assert r.transmitting

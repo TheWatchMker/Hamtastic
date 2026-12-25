@@ -27,6 +27,8 @@ h2 { font-size: 1rem; margin: 0; }
 #links .connected::before { content: "● "; color: var(--accent); }
 #links .disconnected { color: var(--warn); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+#antenna { border: 2px solid var(--warn); }
+#antenna p { margin: 8px 0 12px; }
 .switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
 .switch { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-items: start; cursor: pointer; }
 .switch input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); }
@@ -64,6 +66,12 @@ details form { margin-top: 12px; }
     <div id="links"></div>
   </header>
   <p id="notice" role="status"></p>
+
+  <section class="panel" id="antenna" role="alert" hidden>
+    <h2>Change the antenna to <span></span></h2>
+    <p>The radio has moved to <b></b>. Nothing will transmit until you change the links on both sides and confirm.</p>
+    <button type="button">Antenna is set for <span></span></button>
+  </section>
 
   <section class="panel switches">
     <label class="switch"><input type="checkbox" id="hf_enabled"><b>Transmit on HF</b>
@@ -117,7 +125,9 @@ details form { margin-top: 12px; }
         <label class="field">Day starts (UTC)<input name="day_start" placeholder="14:00"></label>
         <label class="field">Day ends (UTC)<input name="day_end" placeholder="21:00"></label>
       </div>
-      <small>Use the same frequencies and times at both gateways, and an antenna that works on both bands.</small>
+      <small>Use the same frequencies and times at both gateways.</small>
+      <label class="switch"><input type="checkbox" id="antenna_by_hand"><b>I change the antenna by hand</b>
+        <small>After a band change, nothing transmits until someone confirms the antenna. Turn this off only if the antenna covers both bands without changes.</small></label>
       <div class="row">
         <label class="field">Automatic resends<input name="retries" type="number" min="0" max="10"></label>
         <label class="field">Wait for confirmation (min)<input name="retry_minutes" type="number" min="1" max="240"></label>
@@ -196,10 +206,13 @@ function draw() {
   $("#call").textContent = state.callsign || "No callsign yet";
   $("#onair").hidden = !state.transmitting;
   $("#links").replaceChildren(...Object.entries(state.links).map(([k, v]) => el("span", v, `${NAMES[k]} ${v}`)));
+  $("#antenna").hidden = !state.antenna_needed;
+  for (const e of document.querySelectorAll("#antenna span, #antenna b")) e.textContent = state.antenna_needed;
   $("#dial").textContent = state.dial ? `${(state.dial / 1e6).toFixed(3)} MHz` : "";
   if (document.activeElement !== $("#band_mode")) $("#band_mode").value = s.band_mode;
   $("#hf_enabled").checked = s.hf_enabled;
   $("#all_traffic").checked = s.all_traffic;
+  $("#antenna_by_hand").checked = s.antenna_by_hand;
   const on = Object.keys(NAMES).filter((k) => state.links[k] !== "off").map((k) => [k, NAMES[k]]);
   options($("#send").link, state.links.mesh !== "off" && state.links.meshcore !== "off" ? [["meshes", "Both meshes"], ...on] : on);
   for (const mesh of ["mesh", "meshcore"]) {
@@ -243,8 +256,9 @@ async function run(action) {
   await refresh();
 }
 
-for (const id of ["hf_enabled", "all_traffic"])
+for (const id of ["hf_enabled", "all_traffic", "antenna_by_hand"])
   $("#" + id).onchange = (e) => run(async () => { await api("/api/settings", { [id]: e.target.checked }); });
+$("#antenna button").onclick = () => run(async () => { await api("/api/antenna", { band: $("#antenna button span").textContent }); });
 $("#band_mode").onchange = (e) => { e.target.blur(); run(async () => { await api("/api/settings", { band_mode: e.target.value }); }); };
 $("#filter").onchange = drawMessages;
 $("#send").link.onchange = showTo;

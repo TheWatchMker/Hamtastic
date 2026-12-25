@@ -7,6 +7,7 @@ from pathlib import Path
 
 from waitress import serve
 
+from . import trusdx
 from .bridge import Bridge
 from .links import FldigiLink, JS8CallLink, MeshCoreLink, MeshLink
 from .store import Store
@@ -42,6 +43,7 @@ def main():
             parser.error("with both mesh radios on USB, set the [meshtastic] port too")
 
     bridge = Bridge(Store(config.get("database", "hamtastic.db")))
+    bridge.hold_file = trusdx.HOLD_FILE
     if mesh.get("enabled", True):
         bridge.mesh = MeshLink(mesh.get("port", ""), partial(bridge.on_mesh_text, "mesh"))
     if meshcore.get("enabled", False):

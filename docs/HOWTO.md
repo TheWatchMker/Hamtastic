@@ -206,10 +206,26 @@ It's mostly the **antenna**, not a JS8Call mode:
 
 Hamtastic can do this for you. At **both** gateways, set **HF band** on the dashboard to **Day and night, automatic**. In Settings, give both the same frequencies and times. Times are in UTC, so both change together. The defaults, 14:00 to 21:00 UTC, suit winter in the eastern US; lengthen the day in summer.
 
-- **The antenna must be tuned for both bands**, such as a fan dipole. Hamtastic doesn't run an antenna tuner. Transmitting into an antenna that isn't resonant can damage a small radio like the (tr)uSDX.
+- **The antenna must be right for the band.** Hamtastic doesn't run an antenna tuner, and transmitting into the wrong antenna can damage a small radio like the (tr)uSDX.
 - The (tr)uSDX must be the version that covers 80 m.
 - With a one-band antenna, choose **Day band** or **Night band**, or leave it on **Set in JS8Call**.
 - It changes band once at each switch, and never while transmitting. You can still tune by hand in between.
+
+#### With a linked dipole
+
+The radio changes band by itself. You change the links, then tell Hamtastic. Do this at each gateway:
+
+1. Wait until the dashboard says **Change the antenna**. Don't change the links before that, because the radio may still transmit on the old band.
+2. Turn the radio off, then change the links on both sides of the dipole.
+3. Turn the radio on, open the dashboard on your phone, and press **Antenna is set for 80 m** (or 40 m).
+
+Until you press it, messages wait in the queue and JS8Call's autoreply is off. The other gateway gets no confirmations from you in that time, so its messages may show as unconfirmed. Messages still waiting after a day are dropped.
+
+- **It can't check the antenna.** It only knows what you told it.
+- **It isn't a safety switch.** If something else in JS8Call keys the radio during the wait, such as a heartbeat or someone pressing Send, Hamtastic stops it, but the radio can key for a moment first. With the one-cable (tr)uSDX, it doesn't key at all. Always turn the radio off before you touch the antenna.
+- If you tune to another band by hand, Hamtastic doesn't ask about the antenna.
+- Confirming also clears any text left in JS8Call's message box, because it would block the queue.
+- If your antenna covers both bands without changes, such as a fan dipole, turn off **I change the antenna by hand** in Settings.
 
 ### Rig settings
 

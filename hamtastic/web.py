@@ -15,7 +15,7 @@ def clean_settings(changes, current):
     """Validate settings from the dashboard. Raises ValueError with a readable reason."""
     clean = {}
     for key, value in changes.items():
-        if key in ("hf_enabled", "all_traffic"):
+        if key in ("hf_enabled", "all_traffic", "antenna_by_hand"):
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be true or false")
         elif key == "groups":
@@ -97,6 +97,7 @@ def create_app(bridge, password=""):
             links[name] = "off" if link is None else "connected" if link.connected else "disconnected"
         return jsonify(
             links=links,
+            antenna_needed=bridge.antenna_needed(),
             callsign=bridge.callsign(),
             dial=bridge.js8call.dial if bridge.js8call else 0,
             js8call_version=bridge.js8call.version if bridge.js8call else "",
@@ -126,6 +127,11 @@ def create_app(bridge, password=""):
     def cancel(message_id):
         if not store.cancel(message_id):
             raise ValueError("That message is no longer waiting")
+        return jsonify(ok=True)
+
+    @app.post("/api/antenna")
+    def antenna():
+        bridge.confirm_antenna(str(body().get("band") or ""))
         return jsonify(ok=True)
 
     @app.post("/api/settings")

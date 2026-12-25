@@ -34,10 +34,14 @@ class FakeHF:
 
     def __init__(self):
         self.sent, self.start, self.error = [], lambda: None, None
-        self.dial, self.tuned = 0, []
+        self.dial, self.tuned, self.autoreply = 0, [], True
 
     def set_frequency(self, hz):
         self.tuned.append(hz)
+
+    def set_autoreply(self, on):
+        self.tuned.append(on)
+        self.autoreply = on
 
     def send(self, text):
         if self.error:
@@ -116,7 +120,7 @@ def test_day_and_night_bands():
 
 def test_band_is_tuned_once_and_not_while_transmitting(bridge):
     bridge.js8call.transmitting = True
-    bridge.store.save_settings({"band_mode": "night"})
+    bridge.store.save_settings({"band_mode": "night", "antenna_by_hand": False})
     bridge._hf_worker()
     assert bridge.js8call.tuned == []
     bridge.js8call.transmitting = False
@@ -125,6 +129,39 @@ def test_band_is_tuned_once_and_not_while_transmitting(bridge):
     bridge.store.save_settings({"band_mode": "day"})
     bridge._hf_worker()
     assert bridge.js8call.tuned == [3578000, 7078000]
+
+
+def test_nothing_transmits_until_the_antenna_is_confirmed(bridge, tmp_path):
+    bridge.hold_file = tmp_path / "antenna.hold"
+    bridge.store.save_settings({"band_mode": "night"})
+    bridge.queue("js8call", "K1ABC", "hi")
+    bridge._hf_worker()
+    # Autoreply goes off before the radio moves.
+    assert bridge.js8call.tuned == [False, 3578000]
+    assert bridge.js8call.sent == [] and bridge.hold_file.exists()
+    client = create_app(bridge).test_client()
+    assert client.get("/api/state").json["antenna_needed"] == "80 m"
+    assert client.post("/api/antenna", json={"band": "40 m"}).status_code == 400
+    assert client.post("/api/antenna", json={"band": "80 m"}).status_code == 200
+    bridge._hf_worker()
+    assert bridge.js8call.sent == ["K1ABC MSG HI"] and not bridge.hold_file.exists()
+    assert bridge.js8call.tuned[-1] is True
+    bridge.store.save_settings({"band_mode": "day"})
+    assert bridge.hf_hold(bridge.store.recent()[0], bridge.store.settings()) == ""  # not moved yet
+    bridge._follow_band()
+    assert bridge.antenna_needed() == "40 m" and bridge.hold_file.exists()
+
+
+def test_waits_until_js8call_has_autoreply_on(bridge):
+    bridge.js8call.autoreply = None
+    bridge.js8call.set_autoreply = lambda on: bridge.js8call.tuned.append(on)   # no answer yet
+    bridge.queue("js8call", "K1ABC", "hi")
+    bridge._hf_worker()
+    bridge._hf_worker()
+    assert bridge.js8call.sent == [] and bridge.js8call.tuned == [True]
+    bridge.js8call.autoreply = True
+    bridge._hf_worker()
+    assert bridge.js8call.sent == ["K1ABC MSG HI"]
 
 
 # -- confirmation and replay ------------------------------------------------
@@ -249,6 +286,8 @@ class FakeJS8Call:
                     self.emit("STATION.CALLSIGN", "W3XYZ")
                 elif message["type"] == "STATION.VERSION":
                     self.emit("STATION.VERSION", VERSION="3.1.0")
+                elif message["type"] == "STATION.SET_AUTO_REPLY":
+                    self.emit("STATION.SET_AUTO_REPLY", AUTO_REPLY=message["value"] == "true")
                 elif message["type"] == "TX.SEND_MESSAGE":
                     self.sent.append(message["value"])
                     self.emit("RIG.PTT", "on", PTT=True)

@@ -244,6 +244,7 @@ class JS8CallLink:
 
     START_TIMEOUT = 120     # JS8Call waits for a time slot before transmitting
     MAX_TRANSMIT = 20 * 60
+    COMMAND_GAP = 0.3
     PTT_GAP = 10            # PTT also drops for a few seconds between frames
 
     def __init__(self, host, port, on_directed):
@@ -252,9 +253,12 @@ class JS8CallLink:
         self.callsign = ""
         self.version = ""
         self.dial = 0  # Hz
+        self.autoreply = None  # what JS8Call last reported, if it has
+        self.blocked = lambda: False  # True while the antenna is wrong for the band
         self.transmitting = False
         self._sock = None
         self._send_lock = threading.Lock()
+        self._last_command = 0
         self._events = threading.Condition()
         self._started = self._ended = False
         self._ptt_off_at = None
@@ -283,6 +287,7 @@ class JS8CallLink:
             finally:
                 self._sock = None
                 self.transmitting = False
+                self.autoreply = None
                 sock.close()
             log.warning("Lost JS8Call, reconnecting")
             time.sleep(5)
@@ -315,13 +320,22 @@ class JS8CallLink:
     def set_frequency(self, hz):
         self._command("RIG.SET_FREQ", params={"DIAL": hz})
 
+    def set_autoreply(self, on):
+        """With autoreply off, JS8Call puts messages in its text box instead of sending them."""
+        if on:
+            self._command("TX.SET_TEXT")   # leftover text there blocks everything after it
+        self._command("STATION.SET_AUTO_REPLY", "true" if on else "false")
+
     def _command(self, kind, value="", params=None):
         sock = self._sock
         if sock is None:
             raise LinkDown("JS8Call is not connected")
         data = json.dumps({"params": params or {}, "type": kind, "value": value}) + "\n"
         with self._send_lock:
+            # JS8Call 3.0.3 can miss a command that arrives right behind another.
+            time.sleep(max(0, self._last_command + self.COMMAND_GAP - time.monotonic()))
             sock.sendall(data.encode("utf-8"))
+            self._last_command = time.monotonic()
 
     def _handle(self, message):
         kind = message.get("type")
@@ -331,6 +345,8 @@ class JS8CallLink:
             self.dial = int(params["DIAL"])
         if kind == "STATION.CALLSIGN":
             self.callsign = value.strip().upper()
+        elif kind == "STATION.SET_AUTO_REPLY":
+            self.autoreply = params.get("AUTO_REPLY")
         elif kind == "STATION.VERSION":
             self.version = params.get("VERSION", "")
         elif kind == "RX.DIRECTED":
@@ -342,6 +358,9 @@ class JS8CallLink:
             with self._events:
                 if kind == "RIG.PTT":
                     on = value == "on"
+                    if on and self.blocked():
+                        log.warning("Stopped JS8Call: the antenna is not set for this band")
+                        self._command("RIG.TX_HALT")
                     self.transmitting = on
                     self._started = self._started or on
                     self._ptt_off_at = None if on else time.monotonic()

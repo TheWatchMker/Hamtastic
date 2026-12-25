@@ -35,6 +35,14 @@ def wanted_khz(settings, now):
     return settings.get(f"{mode}_khz")
 
 
+BANDS = {160: (1800, 2000), 80: (3500, 4000), 60: (5250, 5450), 40: (7000, 7300), 30: (10100, 10150),
+         20: (14000, 14350), 17: (18068, 18168), 15: (21000, 21450), 12: (24890, 24990), 10: (28000, 29700)}
+
+
+def band_name(khz):
+    return next((f"{m} m" for m, (low, high) in BANDS.items() if low <= khz <= high), f"{khz} kHz")
+
+
 def for_hf(text):
     """HF modes carry plain capitals: drop emoji and collapse whitespace."""
     return " ".join(text.encode("ascii", "ignore").decode().upper().split())
@@ -46,8 +54,27 @@ class Bridge:
         self.mesh = self.meshcore = self.js8call = self.fldigi = None
         self._hf_sent = deque()
         self._tuned = None
+        self._held_for = ""
+        self._autoreply_asked = 0
+        self.hold_file = None   # while it exists, hamtastic.trusdx refuses to transmit
+
+    def antenna_needed(self):
+        """The band the antenna still has to be changed to, or '' if it's ready."""
+        settings = self.store.settings()
+        khz = wanted_khz(settings, time.time())
+        if khz is None or not settings["antenna_by_hand"]:
+            return ""
+        band = band_name(self._tuned or khz)
+        return "" if band == settings["antenna_band"] else band
+
+    def confirm_antenna(self, band):
+        if band != self.antenna_needed():
+            raise ValueError("The band has changed since then. Check the page and try again.")
+        self.store.save_settings({"antenna_band": band})
 
     def start(self):
+        if self.js8call:
+            self.js8call.blocked = lambda: bool(self.antenna_needed())
         for link in (self.mesh, self.meshcore, self.js8call, self.fldigi):
             if link:
                 link.start()
@@ -191,12 +218,16 @@ class Bridge:
         link = getattr(self, message["link"])
         if not settings["hf_enabled"]:
             return "HF transmit is off"
+        if band := self.antenna_needed():
+            return f"Change the antenna to {band}, then confirm on the dashboard"
         if link is None or not link.connected:
             return "Waiting for " + NAMES[message["link"]]
         if not self.callsign():
             return "Set your callsign first"
         if any(other and other.transmitting for other in (self.js8call, self.fldigi)):
             return "Radio is busy"
+        if message["link"] == "js8call" and not self.js8call.autoreply:
+            return "Waiting for JS8Call to turn autoreply on"
         if message["automatic"]:
             while self._hf_sent and self._hf_sent[0] < time.monotonic() - 3600:
                 self._hf_sent.popleft()
@@ -209,14 +240,36 @@ class Bridge:
         js8call = self.js8call
         if not js8call or not js8call.connected:
             self._tuned = None
+            self._autoreply_asked = 0
+            self._hold_antenna()
             return
         khz = wanted_khz(self.store.settings(), time.time())
         if khz is None:
             self._tuned = None
         elif khz != self._tuned and not js8call.transmitting:
-            js8call.set_frequency(khz * 1000)
             self._tuned = khz
+            self._hold_antenna()   # before the radio moves
+            js8call.set_frequency(khz * 1000)
             log.info("Changed to %s kHz", khz)
+        self._hold_antenna()
+
+    def _hold_antenna(self):
+        """Stop everything that can transmit until the antenna matches the band."""
+        needed = self.antenna_needed()
+        if self.hold_file:
+            if needed:
+                self.hold_file.touch()
+            else:
+                self.hold_file.unlink(missing_ok=True)
+        if needed != self._held_for:
+            self._held_for, self._autoreply_asked = needed, 0
+            log.info("HF on hold until the antenna is set for %s" if needed else "Antenna ready%s", needed)
+        # JS8Call only sends by itself while autoreply is on. Ask until it says it's done.
+        js8call, wanted = self.js8call, not needed
+        if js8call and js8call.connected and js8call.autoreply != wanted \
+                and time.monotonic() - self._autoreply_asked > 5:
+            self._autoreply_asked = time.monotonic()
+            js8call.set_autoreply(wanted)
 
     def _hf_worker(self):
         self._follow_band()   # in this thread, so it can't happen mid-message

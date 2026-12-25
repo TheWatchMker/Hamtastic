@@ -37,6 +37,8 @@ MAX_TRANSMIT = 60      # JS8's longest transmission is under 30 seconds
 REFRESH_SECONDS = 15   # how often to notice the radio's own tuning knob
 RX_NAME, TX_NAME = "truSDX_receive", "truSDX_transmit"
 RX_DEVICE, TX_DEVICE = "trusdx_receive", "trusdx_transmit"
+# Hamtastic creates this in the folder both run from while the antenna is wrong for the band.
+HOLD_FILE = Path("antenna.hold")
 PTY_LINK = Path(f"/run/user/{os.getuid()}/hamtastic-trusdx")
 
 
@@ -150,6 +152,9 @@ class Radio:
             self._write(b";FA;MD;")
 
     def transmit(self):
+        if HOLD_FILE.exists():
+            log.warning("Not transmitting: the antenna is not set for this band")
+            return
         with self._lock:
             if not self.transmitting:
                 self._write(b";TX0;US")
